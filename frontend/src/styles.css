@@ -1,0 +1,21 @@
+:root {
+  --green: #17563e;
+  --paper: #f8f8f0;
+  --ink: #20372d;
+  --border: #cdd8cc;
+  font-family: "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header, nav, .brand { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+header { justify-content: space-between; padding: 1.2rem 6vw; border-bottom: 1px solid var(--border); }
+a { color: var(--green); text-underline-offset: .3em; }
+.brand { gap: .45rem; font-size: 1.4rem; font-weight: 700; text-decoration: none; }
+nav a { padding: .4rem 0; text-decoration: none; }
+nav a[aria-current="page"], nav a:hover { text-decoration: underline; }
+a:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
+main { margin: clamp(3rem, 9vw, 8rem) 6vw; }
+h1 { font-size: clamp(2.2rem, 6vw, 4.5rem); letter-spacing: -.045em; margin: 0; }
+p { line-height: 1.6; }
