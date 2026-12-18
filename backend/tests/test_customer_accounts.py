@@ -52,6 +52,7 @@ def test_customer_journey(db_engine):
         assert mine.json()["customer"]["full_name"] == first["full_name"]
         assert other["full_name"] == second["full_name"]
         assert mine.json()["subscription"] is None
+        assert a.get("/api/admin/dashboard").status_code == 403
         assert mine.headers["cache-control"] == "no-store"
         assert a.post("/api/auth/signout").status_code == 200
         assert a.get("/api/customer/dashboard", headers={"Cookie": f"{COOKIE}={saved}"}).status_code == 401

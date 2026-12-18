@@ -21,7 +21,8 @@ class Customer(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     full_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(254), unique=True)
-    mobile: Mapped[str] = mapped_column(String(13), unique=True)
+    mobile: Mapped[str | None] = mapped_column(String(13), unique=True)
+    is_admin: Mapped[bool] = mapped_column(default=False, server_default="false")
     password_hash: Mapped[str] = mapped_column(String(192))
 
 
@@ -115,8 +116,11 @@ def register(data: Registration, db: Session = Depends(database_session)):
 @router.post("/auth/signin", dependencies=[Depends(allow_write), Depends(limit_attempts)])
 def signin(data: Login, request: Request, response: Response, db: Session = Depends(database_session)):
     identifier = data.identifier.strip().lower()
-    customer = db.scalar(select(Customer).where(or_(Customer.email == identifier,
-                                                    Customer.mobile == normalize_mobile(identifier))))
+    mobile = normalize_mobile(identifier)
+    lookup = Customer.email == identifier
+    if mobile:
+        lookup = or_(lookup, Customer.mobile == mobile)
+    customer = db.scalar(select(Customer).where(lookup))
     salt, expected = customer.password_hash.split(":") if customer else ("00" * 16, "00" * 32)
     actual = hash_password(data.password.get_secret_value(), bytes.fromhex(salt))
     if not hmac.compare_digest(actual, expected) or customer is None:
@@ -132,17 +136,30 @@ def signin(data: Login, request: Request, response: Response, db: Session = Depe
     response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/api",
                         secure=request.url.scheme == "https",
                         max_age=int(lifetime.total_seconds()) if data.remember else None)
-    return {"authenticated": True}
+    return {"authenticated": True, "role": "admin" if customer.is_admin else "customer"}
 
 
-@router.get("/customer/dashboard")
-def dashboard(request: Request, response: Response, db: Session = Depends(database_session)):
+def current_account(request: Request, response: Response, db: Session = Depends(database_session)):
     response.headers["Cache-Control"] = "no-store"
     digest = token_digest(request.cookies.get(COOKIE, ""))
     customer = db.scalar(select(Customer).join(CustomerSession).where(
         CustomerSession.digest == digest, CustomerSession.expires_at > datetime.now(timezone.utc)))
     if not customer:
         raise HTTPException(401, "Please sign in.")
+    return customer
+
+
+@router.get("/admin/dashboard")
+def admin_dashboard(account: Customer = Depends(current_account)):
+    if not account.is_admin:
+        raise HTTPException(403, "Administrator access required.")
+    return {"full_name": account.full_name}
+
+
+@router.get("/customer/dashboard")
+def dashboard(customer: Customer = Depends(current_account)):
+    if customer.is_admin:
+        raise HTTPException(403, "Customer access required.")
     return {"customer": {"id": customer.id, "full_name": customer.full_name}, "subscription": None}
 
 

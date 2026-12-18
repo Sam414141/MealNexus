@@ -16,11 +16,11 @@ export default function CustomerSignIn() {
     setBusy(true)
     setNotice('')
     try {
-      await api.post('/auth/signin', {
+      const { data } = await api.post('/auth/signin', {
         identifier: fields.get('identifier'), password: fields.get('password'),
         remember: fields.has('remember'),
       })
-      navigate('/customer/dashboard', { replace: true })
+      navigate(data.role === 'admin' ? '/admin/dashboard' : '/customer/dashboard', { replace: true })
     } catch (error) {
       setNotice(authError(error))
     } finally {
