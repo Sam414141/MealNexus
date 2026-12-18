@@ -15,8 +15,8 @@ before(async () => {
 after(() => server?.close())
 
 for (const [path, heading] of [
-  ['/signin', 'Sign in'],
-  ['/register', 'Register'],
+  ['/signin', 'MealNexus'],
+  ['/register', 'Create Customer Account'],
   ['/customer/dashboard', 'Customer dashboard'],
   ['/missing', 'Page not found'],
 ]) {
@@ -25,5 +25,10 @@ for (const [path, heading] of [
       createElement(MemoryRouter, { initialEntries: [path] }, createElement(App)),
     )
     assert.ok(html.includes(`<h1>${heading}</h1>`))
+    if (path === '/signin') {
+      assert.match(html, /Sign in to your account/)
+      assert.match(html, /type="password"/)
+      assert.match(html, /href="\/register"/)
+    }
   })
 }

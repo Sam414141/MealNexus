@@ -16,3 +16,34 @@ __pycache__/
 .coverage
 coverage/
 *.log
+
+# Local private keys, credential stores and service configuration
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+.ssh/
+.aws/
+.secrets/
+secrets/
+credentials.json
+service-account*.json
+.pgpass
+pgpass.conf
+.npmrc.local
+*.secret
+*.credentials.tmp
+*.env
+*.env.local
+
+# Local databases, backup archives and diagnostic logs
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.dump
+*.backup
+logs/

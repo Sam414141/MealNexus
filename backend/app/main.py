@@ -2,10 +2,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from .config import CORS_ORIGINS
 from .database import check_database, engine
+from .accounts import router
 
 
 @asynccontextmanager
@@ -18,9 +21,16 @@ app = FastAPI(title="MealNexus API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_methods=["GET"],
-    allow_headers=["Accept", "Content-Type"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Accept", "Content-Type", "X-MealNexus-Client"],
 )
+app.include_router(router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    return JSONResponse(status_code=422, content={"detail": "Check the fields and password length."})
 
 
 @app.get("/api/health")

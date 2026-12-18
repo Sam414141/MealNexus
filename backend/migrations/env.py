@@ -2,6 +2,7 @@ from alembic import context
 
 from app.config import DATABASE_URL
 from app.database import Base, engine
+from app import accounts  # Register customer and session metadata for Alembic.
 
 if context.is_offline_mode():
     context.configure(url=DATABASE_URL, target_metadata=Base.metadata, literal_binds=True)

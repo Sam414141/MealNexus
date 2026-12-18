@@ -1,6 +1,6 @@
 # MealNexus
 
-MealNexus is a mess management system for customers, staff, and administrators. The React client lives in [frontend/](frontend/), the FastAPI service in [backend/](backend/), and design and planning material in [designs/](designs/) and [docs/](docs/). The initial client provides navigable placeholders for the established Chunk 1 screens. Authentication, business policies and application tables await implementation.
+MealNexus is a mess management system for customers, staff, and administrators. The React client lives in [frontend/](frontend/), the FastAPI service in [backend/](backend/), and design and planning material in [designs/](designs/) and [docs/](docs/). Customers can register, sign in using email or an Indian mobile number, view their own dashboard, and sign out. New customers start without a meal plan.
 
 ## Local setup on Windows
 
@@ -48,6 +48,14 @@ CREATE DATABASE mealnexus OWNER mealnexus;
 
 Edit `DATABASE_URL` in your private `backend/.env` to use `postgresql+psycopg://mealnexus:<encoded-password>@localhost:5432/mealnexus`. URL-encode special characters in the password. Each developer can use a separate local database.
 
+From the backend directory, apply the customer account and session migration before registering:
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+Open the frontend on localhost when the API URL uses localhost so both use the same cookie site. The browser stores an HttpOnly session cookie. Sessions expire after 12 hours, or 30 days with Remember me. Sign-out revokes the current session. Use HTTPS for shared environments and review proxy settings and distributed rate limiting before deployment.
+
 ### Verification
 
 With the API running, use a third PowerShell terminal.
@@ -69,7 +77,7 @@ Set-Location ..\backend
 .\.venv\Scripts\python.exe -m alembic upgrade head --sql
 ```
 
-The frontend smoke tests render each placeholder and the unknown-route page. Backend tests cover liveness, database responses and CORS. Alembic starts with an empty revision history. After schema approval, import model metadata in `migrations/env.py`, generate and review a revision together, and apply it to a configured development database with `.\.venv\Scripts\python.exe -m alembic upgrade head`.
+Frontend smoke tests render the account routes and the unknown-route page. Backend tests cover health, CORS, validation, customer isolation, session expiry and sign-out. The initial migration creates only customers and customer sessions. Its downgrade removes those tables and their data. Review and back up a populated database before considering a rollback.
 
 ## Phase 1 — Requirements and planning
 
