@@ -16,7 +16,7 @@ after(() => server?.close())
 
 for (const [path, heading] of [
   ['/signin', 'MealNexus'],
-  ['/register', 'Create Customer Account'],
+  ['/register', 'Create account'],
   ['/customer/dashboard', 'Customer dashboard'],
   ['/missing', 'Page not found'],
 ]) {

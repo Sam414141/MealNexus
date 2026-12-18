@@ -62,7 +62,7 @@ export default function CustomerSignIn() {
           </div>
           <div className="signin-notice" role="status">{notice}</div>
         </section>
-        <p className="signin-footer">New to Annapurna Mess? <Link to="/register">Create a Customer Account</Link></p>
+        <p className="signin-footer">New to Annapurna Mess? <Link to="/register">Create account</Link></p>
       </div>
     </main>
   )

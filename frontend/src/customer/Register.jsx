@@ -36,7 +36,7 @@ export default function Register() {
   return <main className="signin"><div className="signin-panel">
     <div className="signin-brand">
       <span className="signin-mark"><img src={utensils} width="26" height="26" alt="" /></span>
-      <h1>Create Customer Account</h1>
+      <h1>Create account</h1>
       <p>Join MealNexus for prepaid lunch subscriptions and daily menus</p>
     </div>
     <section className="signin-card" aria-label="Customer registration">
@@ -49,7 +49,7 @@ export default function Register() {
         </label>
         <label className="signin-field">Mobile Number
           <input name="mobile" type="tel" autoComplete="tel" placeholder="+91 98230 11450" maxLength="24" required />
-          <span>Use your Indian mobile number, with or without +91.</span>
+          <span>Used for customer identification and contact (lunch reminders are sent via in-app &amp; email)</span>
         </label>
         <div className="password-pair">
           <label className="signin-field">Password
