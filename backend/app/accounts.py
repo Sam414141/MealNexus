@@ -157,10 +157,23 @@ def admin_dashboard(account: Customer = Depends(current_account)):
 
 
 @router.get("/customer/dashboard")
-def dashboard(customer: Customer = Depends(current_account)):
+def dashboard(customer: Customer = Depends(current_account), db: Session = Depends(database_session)):
     if customer.is_admin:
         raise HTTPException(403, "Customer access required.")
-    return {"customer": {"id": customer.id, "full_name": customer.full_name}, "subscription": None}
+    from .subscriptions import Subscription, describe, local_today
+    today = local_today()
+    rows = db.scalars(select(Subscription).where(
+        Subscription.customer_id == customer.id, Subscription.ends_on >= today)
+        .order_by(Subscription.starts_on, Subscription.id))
+    subscriptions = [describe(row, today) for row in rows]
+    return {
+        "customer": {"id": customer.id, "full_name": customer.full_name},
+        "subscription": next((item for item in subscriptions if item["status"] == "active"), None),
+        "upcoming_subscriptions": [item for item in subscriptions if item["status"] == "scheduled"],
+        "pending_subscriptions": [item for item in subscriptions
+                                  if item["status"] in ("pending_payment", "payment_window_closed")],
+        "today": today,
+    }
 
 
 @router.post("/auth/signout", dependencies=[Depends(allow_write)])

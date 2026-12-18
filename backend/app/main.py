@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .config import CORS_ORIGINS
 from .database import check_database, engine
 from .accounts import router
+from .subscriptions import router as subscriptions_router
 
 
 @asynccontextmanager
@@ -26,6 +27,7 @@ app.add_middleware(
     allow_headers=["Accept", "Content-Type", "X-MealNexus-Client"],
 )
 app.include_router(router)
+app.include_router(subscriptions_router)
 
 
 @app.exception_handler(RequestValidationError)

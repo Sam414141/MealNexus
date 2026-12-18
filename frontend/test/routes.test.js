@@ -18,6 +18,9 @@ for (const [path, heading] of [
   ['/signin', 'MealNexus'],
   ['/register', 'Create account'],
   ['/customer/dashboard', 'Customer dashboard'],
+  ['/customer/plans', 'Meal Subscription Plans'],
+  ['/customer/checkout/standard', 'Subscription Checkout'],
+  ['/admin/payments', 'Counter payments'],
   ['/missing', 'Page not found'],
 ]) {
   test(`renders ${path}`, () => {

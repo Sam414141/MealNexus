@@ -1,0 +1,125 @@
+import { useState } from 'react'
+import { ArrowLeft, AlertTriangle } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { api, authError } from '../api/client'
+import useMealPlans from './useMealPlans'
+import { addDays, conflictingSubscription, formatDate, rupees } from './subscriptionUtils'
+import { payWithRazorpay } from './razorpayCheckout'
+import './subscriptions.css'
+
+function CheckoutForm({ data, planKey, plan }) {
+  const navigate = useNavigate()
+  const [start, setStart] = useState(data.today)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [method, setMethod] = useState(data.razorpay_available ? 'razorpay' : 'counter')
+  const end = addDays(start, plan.days - 1)
+  const conflict = end && conflictingSubscription(data.subscriptions, start, end)
+
+  async function submit(event) {
+    event.preventDefault()
+    if (busy || conflict || !end || start < data.today) return
+    setBusy(true)
+    setError('')
+    try {
+      const { data: subscription } = await api.post('/customer/subscriptions', {
+        plan: planKey, starts_on: start, payment_method: method,
+      }, { timeout: 30000 })
+      if (method === 'counter') {
+        navigate('/customer/plans', { replace: true, state: { notice: 'Counter payment request submitted.' } })
+        return
+      }
+      try {
+        const verified = await payWithRazorpay(subscription)
+        navigate('/customer/plans', { replace: true, state: { notice: verified
+          ? 'Test payment confirmed.' : 'Checkout closed. Resume payment from your subscriptions.' } })
+      } catch {
+        navigate('/customer/plans', { replace: true, state: { notice: 'Payment could not be verified. Check its status in your subscriptions before retrying.' } })
+      }
+    } catch (err) {
+      if (err.response?.status === 401) navigate('/signin', { replace: true })
+      else if (err.response?.status === 403) navigate('/admin/dashboard', { replace: true })
+      else setError(authError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="checkout-grid" onSubmit={submit}>
+      <div className="checkout-fields">
+        <section className="checkout-card">
+          <h2>1. Select Activation Start Date</h2>
+          <label className="checkout-date">Preferred Start Date
+            <input type="date" min={data.today} max={addDays('9999-12-31', -plan.days)} value={start} required disabled={busy}
+              onChange={event => { setStart(event.target.value); setError('') }} />
+          </label>
+          <p>Subscription activates on your selected date after payment confirmation.</p>
+          {conflict && <div className="checkout-warning" role="alert">
+            <AlertTriangle size={20} aria-hidden="true" />
+            <div><b>Activation date conflicts with an existing subscription.</b>
+              <p>{conflict.plan_name} reserves dates through {formatDate(conflict.ends_on)}. Choose a start date on or after {formatDate(addDays(conflict.ends_on, 1))} and outside any other reserved period.</p></div>
+          </div>}
+        </section>
+        <section className="checkout-card">
+          <div className="checkout-section-heading"><h2>2. Default Service Preference</h2><span className="payment-status pending_payment">Policy under review</span></div>
+          <fieldset className="checkout-options" disabled>
+            <legend className="visually-hidden">Service preference</legend>
+            {['Dine-in', 'Takeaway', 'Tiffin Delivery'].map(item => <label key={item}><input type="radio" name="service" />{item}</label>)}
+          </fieldset>
+          <p>Service preference will be available after its rules are finalized.</p>
+        </section>
+        <section className="checkout-card">
+          <h2>3. Payment Method</h2>
+          <fieldset className="checkout-options payment-options" disabled={busy}>
+            <legend className="visually-hidden">Payment method</legend>
+            <label className={method === 'razorpay' ? 'option-selected' : ''}>
+              <input type="radio" name="payment" checked={method === 'razorpay'} disabled={!data.razorpay_available}
+                onChange={() => setMethod('razorpay')} />Razorpay Test Mode
+            </label>
+            <label className={method === 'counter' ? 'option-selected' : ''}>
+              <input type="radio" name="payment" checked={method === 'counter'} onChange={() => setMethod('counter')} />Pay at Mess Counter
+            </label>
+          </fieldset>
+          <p>{method === 'razorpay'
+            ? 'Use the available simulated payment methods in Razorpay checkout. No real money is charged.'
+            : 'Your subscription stays pending until an administrator confirms receipt at the mess counter.'}</p>
+          {!data.razorpay_available && <p>Razorpay Test Mode is currently unavailable.</p>}
+        </section>
+      </div>
+      <section className="checkout-card checkout-summary">
+        <h2>Plan Summary</h2>
+        <dl>
+          <div><dt>Selected Plan</dt><dd>{plan.name}</dd></div>
+          <div><dt>Meal Credits</dt><dd>{plan.credits} lunches</dd></div>
+          <div><dt>Validity</dt><dd>{plan.days} calendar days</dd></div>
+          <div><dt>Calculated Expiry</dt><dd>{end ? formatDate(end) : '—'}</dd></div>
+        </dl>
+        <div className="checkout-total"><b>Total Payable</b><strong>{rupees(plan.price_rupees)}</strong></div>
+        <button className="action-primary" disabled={busy || !!conflict || !end || start < data.today}>
+          {busy ? 'Processing…' : method === 'razorpay' ? 'Pay with Razorpay (Test)' : 'Confirm counter payment request'}
+        </button>
+        {error && <p className="checkout-error" role="alert">{error}</p>}
+        <p>Skipping eligible meals does not extend this plan’s fixed validity.</p>
+      </section>
+    </form>
+  )
+}
+
+export default function SubscriptionCheckout() {
+  const { planKey } = useParams()
+  const { data, error } = useMealPlans()
+  const plan = data?.plans[planKey]
+  return (
+    <div className="checkout-page">
+      <header className="checkout-header"><Link className="checkout-back" aria-label="Back to meal plans" to="/customer/plans"><ArrowLeft size={20} /></Link>
+        <div><h1>Subscription Checkout</h1><p>{data?.customer.full_name ? data.customer.full_name + ' · ' : ''}Annapurna Mess, Kothrud</p></div>
+      </header>
+      <main className="checkout-main">
+        {!data ? <p role="status">{error || 'Loading plan…'}</p> : plan
+          ? <CheckoutForm key={planKey} data={data} planKey={planKey} plan={plan} />
+          : <p role="alert">This meal plan is unavailable. <Link to="/customer/plans">View meal plans</Link></p>}
+      </main>
+    </div>
+  )
+}

@@ -1,94 +1,66 @@
 # MealNexus
 
-MealNexus is a mess management system for customers, staff, and administrators. The React client lives in [frontend/](frontend/), the FastAPI service in [backend/](backend/), and design and planning material in [designs/](designs/) and [docs/](docs/). Customers can register, sign in using email or an Indian mobile number, view their own dashboard, and sign out. New customers start without a meal plan.
+Prepaid lunch and food-order management for Annapurna Mess, Kothrud.
 
-## Local setup on Windows
+- [PROJECT.md](PROJECT.md) — features, progress and next tasks.
+- [AGENTS.md](AGENTS.md) — development and security rules.
+- [frontend](frontend/) — React, Vite, JavaScript, CSS, React Router and Axios.
+- [backend](backend/) — FastAPI, SQLAlchemy, psycopg, PostgreSQL and Alembic.
 
-Use PowerShell, Git, Node.js 20.18 or newer with npm, and Python 3.13 with the Windows Python launcher. Start each terminal in the repository root. PostgreSQL is required for database readiness and online migrations. You can run the frontend, API liveness check and unit tests before configuring it.
+## Run locally on Windows
 
-### Terminal 1 · API
+Requirements: Git, Node.js 20.18+, Python 3.13 and PostgreSQL. Clone the [private repository](https://github.com/Sam414141/MealNexus), then check out the intended feature branch.
+
+Create a local PostgreSQL role and database named mealnexus using pgAdmin or psql. Keep the password private. Set DATABASE_URL in backend/.env using postgresql+psycopg and the local credentials.
+
+**Backend PowerShell (from repository root)**
 
 ```powershell
-Set-Location .\backend
+cd backend
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Configure .env before migrating and starting the API.
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-API documentation is at [localhost:8000/docs](http://localhost:8000/docs). The API reads `backend/.env`. Restart the process after changing settings.
-
-### Terminal 2 · Client
+**Frontend PowerShell (from repository root)**
 
 ```powershell
-Set-Location .\frontend
+cd frontend
 npm.cmd ci
 if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
 npm.cmd run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). The home route redirects to `/signin`. Navigation also reaches `/register` and `/customer/dashboard`. Only public client settings belong in `VITE_*`. The shared Axios client uses `VITE_API_BASE_URL`, including the `/api` prefix. If you change the Vite origin, update `CORS_ORIGINS` in the backend environment.
+Open [app](http://localhost:5173), [API docs](http://localhost:8000/docs) or [database health](http://localhost:8000/api/health/database). Register a test customer to try the account flow. A locally provisioned admin signs in through the same form. Existing test admin credentials are in the ignored backend/.env.admin-local on the original development machine.
 
-### Local PostgreSQL
+## Test payments
 
-Start a local PostgreSQL server. For a fresh development database, run these commands once using an administrator role. Use the PostgreSQL SQL Shell or put the PostgreSQL `bin` directory on PATH for PowerShell.
+Put RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in the ignored backend/razorpay-keys.env file using Test Mode keys. Restart the API after changing them. Live keys are disabled.
 
-```powershell
-psql -h localhost -U postgres -d postgres
-```
+Sign in as a customer and choose a plan and date on [Meal Plans](http://localhost:5173/customer/plans). Select Razorpay Test Mode, then use a simulated payment method (for example netbanking and the mock bank's Success/Failure buttons). No real money is charged. Use Resume / check payment for an interrupted checkout. See [Razorpay test instructions](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/#2-test-integration).
 
-At the psql prompt, create a local development role and database. The password command prompts privately.
+Alternatively choose Pay at Mess Counter. An admin confirms receipt on [Payments](http://localhost:5173/admin/payments). Both methods activate the subscription once payment is confirmed and its start date arrives. Automatic webhooks and live payments are future work.
 
-```sql
-CREATE ROLE mealnexus LOGIN;
-\password mealnexus
-CREATE DATABASE mealnexus OWNER mealnexus;
-\q
-```
-
-Edit `DATABASE_URL` in your private `backend/.env` to use `postgresql+psycopg://mealnexus:<encoded-password>@localhost:5432/mealnexus`. URL-encode special characters in the password. Each developer can use a separate local database.
-
-From the backend directory, apply the customer account and session migration before registering:
+## Checks and collaboration
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic upgrade head
-```
-
-Open the frontend on localhost when the API URL uses localhost so both use the same cookie site. The browser stores an HttpOnly session cookie. Sessions expire after 12 hours, or 30 days with Remember me. Sign-out revokes the current session. Use HTTPS for shared environments and review proxy settings and distributed rate limiting before deployment.
-
-### Verification
-
-With the API running, use a third PowerShell terminal.
-
-```powershell
-Invoke-RestMethod http://localhost:8000/api/health
-Invoke-RestMethod http://localhost:8000/api/health/database
-```
-
-Both endpoints return `{"status":"ok"}` on success. The database check executes `SELECT 1` and returns HTTP 503 when the database is unavailable. The liveness endpoint stays available independently.
-
-```powershell
-Set-Location .\frontend
+cd frontend
 npm.cmd test
 npm.cmd run build
-Set-Location ..\backend
+cd ../backend
 .\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m alembic heads
 .\.venv\Scripts\python.exe -m alembic upgrade head --sql
+cd ..
+py -3.13 scripts/check_governance.py
 ```
 
-Frontend smoke tests render the account routes and the unknown-route page. Backend tests cover health, CORS, validation, customer isolation, session expiry and sign-out. The initial migration creates only customers and customer sessions. Its downgrade removes those tables and their data. Review and back up a populated database before considering a rollback.
-
-## Phase 1 — Requirements and planning
-
-Place the original requirements documents in [docs/](docs/). The originals were linked in the planning chat and were unavailable when this ZIP was created.
-
-- **MealNexus_SYSTEM.md** — System requirements, roles, modules, and business rules.
-- **MealNexus_UI_Design_Brief_for_Stitch.md** — Screen inventory, design guidance, and Stitch prompts.
-- [docs/business-rules/](docs/business-rules/) — Supporting notes and decisions. Keep outstanding items marked as pending, including exact meal-service timings, cancellation exceptions, and remaining delivery details. The database schema still needs approval.
-
-## Phase 2 — Stitch and Figma
-
-1. Use the system requirements as project context and the UI brief as the starting point for Stitch. Begin with customer screens C01–C06, then continue with the remaining customer, staff, and admin screens. Use mock data and keep pending policies provisional in the prototype.
-2. Save Stitch drafts in [designs/stitch/](designs/stitch/). Refine the screens and prototype in Figma. Keep editable Figma files or a link to the design in [designs/figma/](designs/figma/).
-3. Review the customer, staff, and admin flows in Figma. Save approved exports under [customer](designs/exports/customer/), [staff](designs/exports/staff/), and [admin](designs/exports/admin/).
+Use feature branches and teammate-reviewed pull requests into main. Configure protected main and required checks where supported. Keep environment files and local credentials out of Git.

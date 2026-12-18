@@ -1,4 +1,4 @@
-"""Check governance file inventory, relative links and representative Git ignore rules."""
+"""Check centralized documentation, relative links and representative Git ignore rules."""
 
 import re
 import subprocess
@@ -6,27 +6,31 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = (
-    "AGENTS.md", "AI_AGENT_POLICY.md", "ANTI_HALLUCINATION.md", "CHANGE_APPROVAL.md",
-    "CODE_REVIEW.md", "SECURITY.md", "DEPENDENCY_POLICY.md", "DATABASE_RULES.md",
-    "TESTING_RULES.md", "MCP_SECURITY.md", "THREAT_MODEL.md", "RECOVERY_POLICY.md",
-    "DATA_PRIVACY.md", "DEPLOYMENT_POLICY.md", "AUDIT_POLICY.md", "INCIDENT_RESPONSE.md",
-    "frontend/AGENTS.md", "backend/AGENTS.md", "SECURITY_CHECKS.md",
+DOCUMENTS = ("README.md", "AGENTS.md", "PROJECT.md")
+POLICY_SECTIONS = (
+    "Development workflow", "Authority and approvals", "Frontend",
+    "Backend and database", "Tests and dependencies",
+    "Application security and data privacy", "Tool access and threat model",
+    "Review and pre-push security", "Audit, incident response and recovery", "Deployment",
 )
-SUPPORT = ("scripts/check_governance.py", "scripts/scan_index.py", "security/semgrep.json")
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
 def main():
     errors = []
     references = {}
-    for name in (*POLICIES, "POLICY_INDEX.md"):
+    for name in DOCUMENTS:
         path = ROOT / name
         if not path.is_file():
             errors.append(f"Missing {name}")
             continue
+        content = path.read_text(encoding="utf-8")
+        if name == "AGENTS.md":
+            headings = set(re.findall(r"^## (.+)$", content, re.MULTILINE))
+            for missing in sorted(set(POLICY_SECTIONS) - headings):
+                errors.append(f"{name}: missing policy section {missing}")
         references[name] = set()
-        for target in LINK.findall(path.read_text(encoding="utf-8")):
+        for target in LINK.findall(content):
             if target.startswith(("https://", "http://", "#")):
                 continue
             destination = (path.parent / unquote(target.split("#")[0])).resolve()
@@ -34,12 +38,17 @@ def main():
                 errors.append(f"{name}: invalid link {target}")
             else:
                 references[name].add(destination.relative_to(ROOT).as_posix())
-    for parent, required in (("POLICY_INDEX.md", (*POLICIES, *SUPPORT)),
-                             ("AGENTS.md", (*POLICIES[1:], "POLICY_INDEX.md"))):
+    for parent, required in (
+        ("README.md", ("AGENTS.md", "PROJECT.md")),
+        ("AGENTS.md", ("README.md", "PROJECT.md", "scripts/scan_index.py", "security/semgrep.json")),
+        ("PROJECT.md", ("README.md", "AGENTS.md")),
+    ):
         for missing in sorted(set(required) - references.get(parent, set())):
             errors.append(f"{parent}: missing reference to {missing}")
     for path, expected in (
-        ("backend/.env", 0), ("frontend/.env.local", 0), (".env.production", 0),
+        ("backend/.env", 0), ("backend/.env.admin-local", 0),
+        ("backend/razorpay-keys.env", 0),
+        ("frontend/.env.local", 0), (".env.production", 0),
         ("credentials.json", 0), ("backup.dump", 0), ("private.pem", 0), (".ssh/id_ed25519", 0),
         ("backend/.env.example", 1), ("frontend/.env.example", 1),
     ):
@@ -54,7 +63,7 @@ def main():
     for error in errors:
         print(error)
     if not errors:
-        print("Policy inventory, relative links, index coverage and ignore checks passed.")
+        print("Central documentation, policy sections, relative links and ignore checks passed.")
     return int(bool(errors))
 
 

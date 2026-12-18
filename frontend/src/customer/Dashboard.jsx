@@ -1,34 +1,43 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, authError } from '../api/client'
-import brand from './icons/brand.svg'
-import overview from './icons/dashboard.svg'
-import activity from './icons/activity.svg'
-import profile from './icons/profile.svg'
+import CustomerSidebar from './CustomerSidebar'
+import { formatDate, rupees, statusLabels } from './subscriptionUtils'
 import credits from './icons/credits.svg'
 import duration from './icons/duration.svg'
 import dates from './icons/dates.svg'
 import remaining from './icons/remaining.svg'
 import './customer.css'
+import './subscriptions.css'
 
-const summary = [
-  ['Remaining Credits', '0', credits], ['Plan Validity', '—', duration],
-  ['Validity Dates', '—', dates], ['Days Remaining', '—', remaining],
-]
+function inclusiveDays(start, end) {
+  return (Date.parse(end) - Date.parse(start)) / 86400000 + 1
+}
 
 export default function Dashboard() {
   const navigate = useNavigate()
   const [customer, setCustomer] = useState(null)
+  const [plan, setPlan] = useState(null)
+  const [upcoming, setUpcoming] = useState([])
+  const [pending, setPending] = useState([])
+  const [today, setToday] = useState('')
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [signingOut, setSigningOut] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     api.get('/customer/dashboard', { signal: controller.signal }).then(({ data }) => {
-      if (!controller.signal.aborted) setCustomer(data.customer)
+      if (!controller.signal.aborted) {
+        setCustomer(data.customer)
+        setPlan(data.subscription)
+        setUpcoming(data.upcoming_subscriptions || [])
+        setPending(data.pending_subscriptions || [])
+        setToday(data.today)
+      }
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.response?.status === 401) navigate('/signin', { replace: true })
+      else if (err.response?.status === 403) navigate('/admin/dashboard', { replace: true })
       else setError(authError(err))
     })
     return () => controller.abort()
@@ -50,24 +59,45 @@ export default function Dashboard() {
     {error && <button onClick={() => { setError(''); setAttempt(attempt + 1) }}>Try again</button>}
   </main>
 
+  const nextPlan = upcoming[0]
+  const requested = pending.find(item => item.status === 'pending_payment')
+  const featured = plan || nextPlan || requested
+  const summary = [
+    [plan ? 'Remaining Credits' : nextPlan ? 'Credits at Activation' : requested ? 'Requested Credits' : 'Remaining Credits',
+      featured?.credits ?? 0, credits],
+    ['Plan Validity', featured ? inclusiveDays(featured.starts_on, featured.ends_on) : '—', duration],
+    ['Validity Dates', featured ? formatDate(featured.starts_on) + ' – ' + formatDate(featured.ends_on) : '—', dates],
+    [nextPlan && !plan ? 'Days Until Activation' : 'Days Remaining',
+      plan ? inclusiveDays(today, plan.ends_on) : nextPlan ? inclusiveDays(today, nextPlan.starts_on) - 1 : '—', remaining],
+  ]
+  const otherSubscriptions = [...upcoming, ...pending]
   return <div className="portal">
-    <aside className="portal-sidebar">
-      <div className="portal-brand"><span><img src={brand} width="20" height="20" alt="" /></span>
-        <div>MealNexus<small>Customer Portal</small></div></div>
-      <nav aria-label="Customer navigation">
-        <a href="#overview"><img src={overview} alt="" />Dashboard</a>
-        <a href="#activity"><img src={activity} alt="" />Recent activity</a>
-        <a href="#account"><img src={profile} alt="" />My account</a>
-      </nav>
-      <div className="portal-identity">{customer.full_name}<small>Kothrud Mess</small></div>
-    </aside>
+    <CustomerSidebar customer={customer} dashboard />
     <main className="portal-main" id="overview">
       <div className="portal-heading"><div><h1>Welcome back, {customer.full_name}</h1>
-        <p>Customer ID #MN-C{customer.id} · Annapurna Mess, Kothrud</p></div><span>No active plan</span></div>
+        <p>Customer ID #MN-C{customer.id} · Annapurna Mess, Kothrud</p></div>
+        <span className={featured?.status === 'pending_payment' ? 'dashboard-payment-pending' : ''}>
+          {featured ? featured.plan_name + ' · ' + (featured.status === 'scheduled' ? 'Upcoming' : statusLabels[featured.status]) : 'No active plan'}
+        </span>
+      </div>
       <div className="portal-stats">{summary.map(([label, value, icon]) =>
         <article key={label}><img src={icon} width="20" height="20" alt="" /><h2>{label}</h2><strong>{value}</strong></article>)}</div>
+      {otherSubscriptions.length > 0 && <section className="dashboard-subscriptions">
+        <h2>Upcoming &amp; Pending Subscriptions</h2>
+        {!plan && nextPlan && <p>Payment confirmed. Your next plan activates on {formatDate(nextPlan.starts_on)}.</p>}
+        {!plan && !nextPlan && requested && <p>Your credits become available after payment confirmation and the activation date.</p>}
+        <ul className="subscription-list">
+          {otherSubscriptions.map(item => <li key={item.id}>
+            <div><b>{item.plan_name}</b>
+              <p>{formatDate(item.starts_on)} – {formatDate(item.ends_on)} · {item.credits} credits · {rupees(item.price_rupees)}</p></div>
+            <span className={'payment-status ' + item.status}>{statusLabels[item.status]}</span>
+          </li>)}
+        </ul>
+        <Link to="/customer/plans">View subscriptions and payment status</Link>
+      </section>}
       <div className="portal-columns">
-        <section><h2>Next Scheduled Lunch</h2><p>You have no scheduled lunches.</p></section>
+        <section><h2>Next Scheduled Lunch</h2><p>You have no scheduled lunches.</p>
+          <p><Link to="/customer/plans">{featured ? 'View meal plans and subscriptions' : 'Browse meal plans'}</Link></p></section>
         <section id="account"><h2>My account</h2><p>{customer.full_name}</p>
           <button onClick={signOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
           {error && <p role="alert">{error}</p>}</section>
