@@ -2,14 +2,22 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MemoryRouter } from 'react-router-dom'
 import { createServer } from 'vite'
 
 let server
 let App
+let MemoryRouter
 
 before(async () => {
-  server = await createServer({ server: { middlewareMode: true, hmr: false } })
+  // Keep the router in the same SSR module graph on every Node version.
+  server = await createServer({
+    server: { middlewareMode: true, hmr: false },
+    ssr: {
+      noExternal: ['react-router-dom', 'react-router'],
+      resolve: { conditions: ['module', 'module-sync', 'node', 'development|production'] },
+    },
+  })
+  MemoryRouter = (await server.ssrLoadModule('react-router-dom')).MemoryRouter
   App = (await server.ssrLoadModule('/src/App.jsx')).default
 })
 after(() => server?.close())
