@@ -23,7 +23,7 @@ function CheckoutForm({ data, planKey, plan }) {
     setError('')
     try {
       const { data: subscription } = await api.post('/customer/subscriptions', {
-        plan: planKey, starts_on: start, payment_method: method,
+        plan: planKey, starts_on: start, payment_method: method, expected_version: plan.version,
       }, { timeout: 30000 })
       if (method === 'counter') {
         navigate('/customer/plans', { replace: true, state: { notice: 'Counter payment request submitted.' } })

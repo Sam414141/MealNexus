@@ -39,7 +39,11 @@ For scheduling, open Meal Calendar after payment. The demo worker runs every 30 
 
 For regular food orders, admins add catalog items and publish a dated menu in Daily Menu Editor. Customers browse today's menu, order food and pay at the counter or via Razorpay Test Mode. Admins confirm counter receipts in Regular food orders. Meal History shows subscription and regular-order records.
 
-Admins create staff accounts from Manage Staff Accounts. Staff sign in using the existing session flow, advance committed kitchen orders, verify dine-in attendance with booking code and customer name/phone, and confirm ready takeaway pickups using the customer's pickup code. The tiffin workflow supports approved assignments; delivery eligibility is under review.
+Admins create staff accounts from Users & Staff. Staff sign in using the existing session flow, advance committed kitchen orders, verify dine-in attendance with booking code and customer name/phone, and confirm ready takeaway pickups using the customer's pickup code. The tiffin workflow supports approved assignments; delivery eligibility is under review.
+
+Admin Overview shows operational totals and low-stock alerts. Users & Staff manages customer/staff access, Plans & Subscriptions edits the plan catalog, Service Timings saves proposals, and Payments & Reports includes transactions, ingredient stock and CSV monthly reports.
+
+On the existing local preview, the ignored frontend override points to API port 8002. Use that port for Uvicorn on this machine.
 
 ## Checks
 

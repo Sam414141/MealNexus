@@ -25,18 +25,22 @@
 - Local staff login verified; credentials stored in ignored local ENV. Legacy API port 8000 retired; current port 8002 has database health 200.
 - Chunk 5 pre-push: Gitleaks history/index, local credential check, npm audit and Trivy npm lockfile clean. Native Semgrep did not complete on Windows; independent local rule checks found no issues.
 
+- Chunk 6: admin overview, user and staff access controls, editable plans, subscription balances, saved timing proposals, combined transactions, ingredient stock ledger and monthly reports with CSV export. Migration 0008 applied locally with approval, branch feature/admin-controls.
+- Chunk 6 checks: 41 automated tests, build, dependency checks, isolated PostgreSQL upgrade/downgrade/concurrent stock edits, and desktop/tablet/phone preview passed. Local API port 8002 database health and all seven authenticated admin endpoints returned 200.
+- Chunk 6 pre-push: 41 tests and build passed. Gitleaks, credential checks, npm audit, Trivy npm lockfile and Python OSV advisory checks clean (local pip upgraded to 26.3.1). Native Semgrep timed out; independent checks of both local rules and all 14 admin route guards passed.
+
 ## Key rules
 
-- Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.
+- Plans: Starter â‚¹1,350/15 credits/20 days, Standard â‚¹2,400/30/40, Extended â‚¹3,375/45/60.
 - Confirm payment before activation. Reject overlaps. Upcoming plans start on the selected date. Keep regular paid orders separate.
 - Demo lunch at 13:00 IST, skips through four-hour cutoff, rolling seven-day bookings and planned skips within validity. Charge once after cutoff. Eligible skips preserve credits without extending validity. Restore only a proven erroneous debit with a private admin reason. Attendance never charges again.
 - Worker starts prospectively and settles existing due bookings on restart. Unrecorded past meals receive no automatic debit.
-- Customer sees own data. Admin provisioning is separate.
+- Customer sees own data. Admin provisioning is separate. Administrators can deactivate customers/staff and revoke sessions; admin accounts are protected. Plan edits apply to new purchases only.
 - Regular food orders use published prices and immutable receipt lines, with independent payment confirmation. Subscription service preferences, delivery and order timing policies remain provisional.
 - Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. Kitchen progress and handover are separate from attendance and billing. Tiffin assignment/eligibility remains under review; delivery problems preserve the recorded debit.
 
+- Stock edits record quantities, thresholds, reasons and administrators; automatic ingredient deductions await recipe rules. Report revenue counts confirmed receipts only. Timing proposals are saved for review without activating them.
+
 ## Next
 
-Review feature branches; finish Figma asset verification, then admin controls and unresolved service policies.
-
-Pending: meal timings, cancellation/delivery rules, preferences, password recovery, reminders, inventory/reports, webhook/refund/live payments and CI/deployment. Update this file after milestones.
+Review feature branches, finish Figma asset verification and confirm unresolved service policies. Pending: meal timing approval, cancellation/delivery, preferences, password recovery, reminders, recipe-based stock consumption, webhook/refund/live payments and CI/deployment.

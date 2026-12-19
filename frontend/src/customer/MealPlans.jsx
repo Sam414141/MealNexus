@@ -68,7 +68,7 @@ export default function MealPlans() {
               <div className="plan-intro">
                 {key === 'standard' && <span className="plan-badge">Most Popular</span>}
                 <h2>{plan.name}</h2>
-                <p>{descriptions[key]}</p>
+                <p>{descriptions[key] || "Prepaid lunch credits with fixed validity."}</p>
               </div>
               <div className="plan-price"><strong>{rupees(plan.price_rupees)}</strong>
                 <span>{rupees(plan.price_rupees / plan.credits)} / lunch</span>

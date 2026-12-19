@@ -7,6 +7,7 @@ from app import subscriptions
 from app import meals
 from app import food
 from app import staff
+from app import admin
 
 if context.is_offline_mode():
     context.configure(url=DATABASE_URL, target_metadata=Base.metadata, literal_binds=True)

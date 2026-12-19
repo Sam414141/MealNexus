@@ -1,38 +1,14 @@
 import { useEffect, useState } from 'react'
-import { CalendarDays, CreditCard, LayoutDashboard, ShoppingBag, Utensils } from 'lucide-react'
-import { NavLink, useNavigate } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from '../customer/subscriptionUtils'
-import brand from '../customer/icons/brand.svg'
+import AdminSidebar from './AdminSidebar'
 import '../customer/customer.css'
 import '../customer/subscriptions.css'
 import '../customer/food.css'
 
 const categories = ['Thali', 'Curry', 'Dal & Rice', 'Breads & Sides', 'Beverage']
 const blankItem = { name: '', description: '', category: 'Thali', price_rupees: '', subscription_lunch: false }
-
-function AdminFoodSidebar({ admin }) {
-  const navigate = useNavigate()
-  const [error, setError] = useState('')
-  async function signOut() {
-    try {
-      await api.post('/auth/signout')
-      navigate('/signin', { replace: true })
-    } catch (err) {
-      setError(authError(err))
-    }
-  }
-  return <aside className="portal-sidebar"><div className="portal-brand">
-    <span><img src={brand} width="20" height="20" alt="" /></span><div>MealNexus<small>Admin Console</small></div></div>
-    <nav aria-label="Administrator navigation"><NavLink to="/admin/dashboard"><LayoutDashboard size={20} />Overview</NavLink>
-      <NavLink to="/admin/menu"><Utensils size={20} />Daily Menu Editor</NavLink>
-      <NavLink to="/admin/scheduling"><CalendarDays size={20} />Scheduling &amp; Credits</NavLink>
-      <NavLink to="/admin/orders"><ShoppingBag size={20} />Regular food orders</NavLink>
-      <NavLink to="/admin/payments"><CreditCard size={20} />Payments &amp; Reports</NavLink></nav>
-    <div className="portal-identity payment-identity">{admin.full_name}<button onClick={signOut}>Sign out</button>{error && <p role="alert">{error}</p>}</div>
-  </aside>
-}
 
 export function MenuAdmin() {
   const [date, setDate] = useState('')
@@ -103,7 +79,7 @@ export function MenuAdmin() {
     if (!checked) setUnavailable(previous => previous.filter(value => value !== id))
   }
 
-  return <div className="portal subscription-portal"><AdminFoodSidebar admin={data.admin} />
+  return <div className="portal subscription-portal"><AdminSidebar admin={data.admin} />
     <main className="portal-main food-portal">
       <header className="portal-heading"><div><h1>Menu &amp; Daily Menu Management</h1><p>Manage food catalog items and publish dated lunch menus.</p></div>
         <button className="action-primary" disabled={busy} onClick={() => edit(null)}>Add food item</button></header>
@@ -163,7 +139,7 @@ export function RegularOrdersAdmin() {
   if (!data) return <main className="portal-loading"><h1>Regular food orders</h1><p role="status">{error || 'Loading food orders…'}</p>
     {error && <button onClick={refresh}>Try again</button>}</main>
   const visible = data.orders.filter(row => filter === 'all' || row.payment_status === filter)
-  return <div className="portal subscription-portal"><AdminFoodSidebar admin={data.admin} />
+  return <div className="portal subscription-portal"><AdminSidebar admin={data.admin} />
     <main className="portal-main food-portal"><header><h1>Regular food orders</h1><p>Review orders and confirm counter receipts after payment.</p></header>
       <section><div className="payment-heading"><h2>Regular orders</h2><label>Payment status<select value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="all">All orders</option><option value="paid">Paid</option><option value="pending">Pending</option></select></label></div>

@@ -25,6 +25,7 @@ class Customer(Base):
     mobile: Mapped[str | None] = mapped_column(String(13), unique=True)
     is_admin: Mapped[bool] = mapped_column(default=False, server_default="false")
     is_staff: Mapped[bool] = mapped_column(default=False, server_default="false")
+    is_active: Mapped[bool] = mapped_column(default=True, server_default="true")
     password_hash: Mapped[str] = mapped_column(String(192))
 
     @property
@@ -133,10 +134,10 @@ def signin(data: Login, request: Request, response: Response, db: Session = Depe
     lookup = Customer.email == identifier
     if mobile:
         lookup = or_(lookup, Customer.mobile == mobile)
-    customer = db.scalar(select(Customer).where(lookup))
+    customer = db.scalar(select(Customer).where(lookup).with_for_update())
     salt, expected = customer.password_hash.split(":") if customer else ("00" * 16, "00" * 32)
     actual = hash_password(data.password.get_secret_value(), bytes.fromhex(salt))
-    if not hmac.compare_digest(actual, expected) or customer is None:
+    if not hmac.compare_digest(actual, expected) or customer is None or not customer.is_active:
         raise HTTPException(401, "Invalid email, mobile number, or password.")
     now = datetime.now(timezone.utc)
     lifetime = timedelta(days=30) if data.remember else timedelta(hours=12)
@@ -156,7 +157,8 @@ def current_account(request: Request, response: Response, db: Session = Depends(
     response.headers["Cache-Control"] = "no-store"
     digest = token_digest(request.cookies.get(COOKIE, ""))
     customer = db.scalar(select(Customer).join(CustomerSession).where(
-        CustomerSession.digest == digest, CustomerSession.expires_at > datetime.now(timezone.utc)))
+        CustomerSession.digest == digest, CustomerSession.expires_at > datetime.now(timezone.utc),
+        Customer.is_active.is_(True)))
     if not customer:
         raise HTTPException(401, "Please sign in.")
     return customer

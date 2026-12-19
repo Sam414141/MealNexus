@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, select
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .accounts import Customer, allow_write, current_account, database_session
@@ -18,6 +18,25 @@ PLANS = {
     "extended": {"name": "Extended Lunch Plan", "price_rupees": 3375, "credits": 45, "days": 60},
 }
 router = APIRouter(prefix="/api")
+
+
+class MealPlan(Base):
+    __tablename__ = "meal_plans"
+    __table_args__ = (
+        CheckConstraint("price_rupees > 0 AND credits > 0 AND days >= credits", name="ck_meal_plan_terms"),
+    )
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    price_rupees: Mapped[int]
+    credits: Mapped[int]
+    days: Mapped[int]
+    active: Mapped[bool] = mapped_column(default=True, server_default="true")
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+
+
+def plan_terms(plan):
+    return {"name": plan.name, "price_rupees": plan.price_rupees,
+            "credits": plan.credits, "days": plan.days}
 
 
 class Subscription(Base):
@@ -42,7 +61,8 @@ class Subscription(Base):
 
 class Checkout(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    plan: Literal["starter", "standard", "extended"]
+    plan: str = Field(pattern=r"^[a-z0-9-]{1,64}$")
+    expected_version: int | None = Field(default=None, ge=1)
     starts_on: date
     payment_method: Literal["counter", "razorpay"] = "counter"
 
@@ -92,7 +112,8 @@ def plans(account: Customer = Depends(customer_account), db: Session = Depends(d
     return {
         "customer": {"id": account.id, "full_name": account.full_name},
         "today": today,
-        "plans": PLANS,
+        "plans": {row.key: dict(plan_terms(row), version=row.version) for row in db.scalars(
+            select(MealPlan).where(MealPlan.active.is_(True)).order_by(MealPlan.credits, MealPlan.key))},
         "razorpay_available": gateway.available(),
         "subscriptions": [describe(row, today) for row in rows],
     }
@@ -103,7 +124,12 @@ def checkout(data: Checkout, account: Customer = Depends(customer_account), db: 
     # Serialize date-range reservations even when the customer's first two requests arrive together.
     db.execute(select(Customer.id).where(Customer.id == account.id).with_for_update())
     today = local_today()
-    plan = PLANS[data.plan]
+    selected = db.scalar(select(MealPlan).where(MealPlan.key == data.plan).with_for_update())
+    if selected is None or not selected.active:
+        raise HTTPException(409, "This meal plan is unavailable. Refresh your plans.")
+    if data.expected_version is not None and selected.version != data.expected_version:
+        raise HTTPException(409, "Plan terms changed. Return to meal plans and review the updated terms.")
+    plan = plan_terms(selected)
     if not today <= data.starts_on <= date.max - timedelta(days=plan["days"]):
         raise HTTPException(422, "Choose a valid start date today or later.")
     end = data.starts_on + timedelta(days=plan["days"] - 1)
