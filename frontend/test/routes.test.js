@@ -19,8 +19,10 @@ for (const [path, heading] of [
   ['/register', 'Create account'],
   ['/customer/dashboard', 'Customer dashboard'],
   ['/customer/plans', 'Meal Subscription Plans'],
+  ['/customer/calendar', 'Meal Calendar'],
   ['/customer/checkout/standard', 'Subscription Checkout'],
   ['/admin/payments', 'Counter payments'],
+  ['/admin/scheduling', 'Scheduling &amp; Credit Review'],
   ['/missing', 'Page not found'],
 ]) {
   test(`renders ${path}`, () => {

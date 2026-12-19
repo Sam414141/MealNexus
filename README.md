@@ -19,6 +19,7 @@ Set DATABASE_URL in .env. For payments, put RAZORPAY_KEY_ID and RAZORPAY_KEY_SEC
 
 ```powershell
 .\.venv\Scripts\python.exe -m alembic upgrade head
+$env:MEAL_SCHEDULER_ENABLED="1"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -33,6 +34,8 @@ npm.cmd run dev
 [App](http://localhost:5173) | [API docs](http://localhost:8000/docs)
 
 Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. Admins confirm counter receipts. Local test admin credentials are in backend/.env.admin-local if already provisioned.
+
+For scheduling, open Meal Calendar after payment. The demo worker runs every 30 seconds, lunch is 13:00 IST (configurable via MEAL_SERVICE_TIME), and the skip cutoff is four hours earlier. Admins can review recorded deductions under Scheduling & Credit Review. Keep the worker running to materialize and charge scheduled lunches.
 
 ## Checks
 

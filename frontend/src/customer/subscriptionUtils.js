@@ -22,6 +22,12 @@ export const statusLabels = {
   payment_window_closed: 'Payment window closed',
 }
 
+export const mealLabels = {
+  scheduled: 'Scheduled', available: 'Upcoming', skipped: 'Skipped',
+  charged: 'Credit used', reversed: 'Credit restored', unavailable: 'Unavailable',
+  awaiting_charge: 'Cutoff passed',
+}
+
 export function conflictingSubscription(subscriptions, start, end) {
   return subscriptions.find(item =>
     (item.status !== 'payment_window_closed' || item.payment_method === 'razorpay') && item.status !== 'expired' &&

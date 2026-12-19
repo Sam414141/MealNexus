@@ -29,7 +29,8 @@ export default function AdminDashboard() {
   }
   return <main className="signin"><section className="signin-card">
     <h1>Admin dashboard</h1>
-    {name ? <><p>Signed in as {name}</p><Link to="/admin/payments">Manage counter payments</Link><button className="signin-submit" onClick={signOut}>Sign out</button></>
+    {name ? <><p>Signed in as {name}</p><Link to="/admin/payments">Manage counter payments</Link>
+      <Link to="/admin/scheduling">Scheduling &amp; Credit Review</Link><button className="signin-submit" onClick={signOut}>Sign out</button></>
       : !error && <p role="status">Checking your session…</p>}
     {error && <p role="alert">{error}</p>}
   </section></main>

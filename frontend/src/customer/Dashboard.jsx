@@ -21,6 +21,8 @@ export default function Dashboard() {
   const [upcoming, setUpcoming] = useState([])
   const [pending, setPending] = useState([])
   const [today, setToday] = useState('')
+  const [nextMeal, setNextMeal] = useState(null)
+  const [activity, setActivity] = useState([])
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [signingOut, setSigningOut] = useState(false)
@@ -33,6 +35,8 @@ export default function Dashboard() {
         setUpcoming(data.upcoming_subscriptions || [])
         setPending(data.pending_subscriptions || [])
         setToday(data.today)
+        setNextMeal(data.next_meal)
+        setActivity(data.meal_activity || [])
       }
     }).catch(err => {
       if (controller.signal.aborted) return
@@ -64,7 +68,7 @@ export default function Dashboard() {
   const featured = plan || nextPlan || requested
   const summary = [
     [plan ? 'Remaining Credits' : nextPlan ? 'Credits at Activation' : requested ? 'Requested Credits' : 'Remaining Credits',
-      featured?.credits ?? 0, credits],
+      featured?.remaining_credits ?? featured?.credits ?? 0, credits],
     ['Plan Validity', featured ? inclusiveDays(featured.starts_on, featured.ends_on) : '—', duration],
     ['Validity Dates', featured ? formatDate(featured.starts_on) + ' – ' + formatDate(featured.ends_on) : '—', dates],
     [nextPlan && !plan ? 'Days Until Activation' : 'Days Remaining',
@@ -96,13 +100,18 @@ export default function Dashboard() {
         <Link to="/customer/plans">View subscriptions and payment status</Link>
       </section>}
       <div className="portal-columns">
-        <section><h2>Next Scheduled Lunch</h2><p>You have no scheduled lunches.</p>
-          <p><Link to="/customer/plans">{featured ? 'View meal plans and subscriptions' : 'Browse meal plans'}</Link></p></section>
+        <section><h2>Next Scheduled Lunch</h2><p>{nextMeal ? formatDate(nextMeal.date) + ' · ' +
+          new Date(nextMeal.service_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) + ' IST' : 'You have no scheduled lunches.'}</p>
+          <p><Link to={plan || nextPlan ? '/customer/calendar' : '/customer/plans'}>{plan || nextPlan ? 'Open meal calendar' : 'Browse meal plans'}</Link></p></section>
         <section id="account"><h2>My account</h2><p>{customer.full_name}</p>
           <button onClick={signOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
           {error && <p role="alert">{error}</p>}</section>
       </div>
-      <section id="activity"><h2>Recent Activity &amp; Notifications</h2><p>No meal activity yet.</p></section>
+      <section id="activity"><h2>Recent Activity &amp; Notifications</h2>
+        {activity.length ? <ul className="subscription-list">{activity.map(day => <li key={day.date}>
+          <b>{formatDate(day.date)}</b><span>{day.status === 'charged' ? '1 credit used' : day.status === 'reversed' ? 'Credit restored' : 'Lunch skipped'}</span>
+        </li>)}</ul> : <p>No meal activity yet.</p>}
+      </section>
     </main>
   </div>
 }

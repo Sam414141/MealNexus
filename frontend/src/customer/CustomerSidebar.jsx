@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { Monitor } from 'lucide-react'
+import { CalendarDays, Monitor } from 'lucide-react'
 import brand from './icons/brand.svg'
 import overview from './icons/dashboard.svg'
 import activity from './icons/activity.svg'
@@ -15,6 +15,7 @@ export default function CustomerSidebar({ customer, dashboard = false }) {
       <nav aria-label="Customer navigation">
         <NavLink to="/customer/dashboard"><img src={overview} alt="" />Dashboard</NavLink>
         <NavLink to="/customer/plans"><Monitor size={20} aria-hidden="true" />Meal Plans</NavLink>
+        <NavLink to="/customer/calendar"><CalendarDays size={20} aria-hidden="true" />Meal Calendar</NavLink>
         {dashboard && <>
           <a href="#activity"><img src={activity} alt="" />Recent activity</a>
           <a href="#account"><img src={profile} alt="" />My account</a>
