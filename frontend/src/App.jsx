@@ -8,6 +8,10 @@ import SubscriptionCheckout from './customer/SubscriptionCheckout'
 import CounterPayments from './admin/CounterPayments'
 import MealCalendar from './customer/MealCalendar'
 import SchedulingReview from './admin/SchedulingReview'
+import FoodMenu from './customer/FoodMenu'
+import MealHistory from './customer/MealHistory'
+import MealDetails from './customer/MealDetails'
+import { MenuAdmin, RegularOrdersAdmin } from './admin/FoodAdmin'
 
 export default function App() {
   return <Routes>
@@ -17,10 +21,16 @@ export default function App() {
     <Route path="/customer/dashboard" element={<Dashboard />} />
     <Route path="/customer/plans" element={<MealPlans />} />
     <Route path="/customer/calendar" element={<MealCalendar />} />
+    <Route path="/customer/calendar/:subscriptionId/:date" element={<MealDetails />} />
+    <Route path="/customer/menu" element={<FoodMenu key="menu" />} />
+    <Route path="/customer/orders" element={<FoodMenu key="orders" ordering />} />
+    <Route path="/customer/history" element={<MealHistory />} />
     <Route path="/customer/checkout/:planKey" element={<SubscriptionCheckout />} />
     <Route path="/admin/dashboard" element={<AdminDashboard />} />
     <Route path="/admin/payments" element={<CounterPayments />} />
     <Route path="/admin/scheduling" element={<SchedulingReview />} />
+    <Route path="/admin/menu" element={<MenuAdmin />} />
+    <Route path="/admin/orders" element={<RegularOrdersAdmin />} />
     <Route path="*" element={<main><h1>Page not found</h1><Link to="/signin">Go to sign in</Link></main>} />
   </Routes>
 }

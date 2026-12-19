@@ -37,6 +37,8 @@ Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. 
 
 For scheduling, open Meal Calendar after payment. The demo worker runs every 30 seconds, lunch is 13:00 IST (configurable via MEAL_SERVICE_TIME), and the skip cutoff is four hours earlier. Admins can review recorded deductions under Scheduling & Credit Review. Keep the worker running to materialize and charge scheduled lunches.
 
+For regular food orders, admins add catalog items and publish a dated menu in Daily Menu Editor. Customers browse today's menu, order food and pay at the counter or via Razorpay Test Mode. Admins confirm counter receipts in Regular food orders. Meal History shows subscription and regular-order records.
+
 ## Checks
 
 Run npm test and npm run build in frontend. In backend run the virtual environment's python -m pytest -q, pip check and alembic upgrade head --sql. From root run python scripts/check_governance.py.

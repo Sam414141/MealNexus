@@ -13,6 +13,7 @@ from .database import check_database, engine
 from .accounts import router
 from .subscriptions import router as subscriptions_router
 from .meals import router as meals_router, scheduler_tick
+from .food import router as food_router
 
 
 async def schedule_lunches(stop):
@@ -51,6 +52,7 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(subscriptions_router)
 app.include_router(meals_router)
+app.include_router(food_router)
 
 
 @app.exception_handler(RequestValidationError)

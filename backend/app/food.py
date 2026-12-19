@@ -1,0 +1,381 @@
+"""Published daily menus and regular paid food orders."""
+from datetime import date, datetime, timezone
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Mapped, Session, mapped_column
+
+from .accounts import Customer, allow_write, database_session
+from .database import Base
+from .meals import MealBooking, CreditEntry, aware, day_status, now_ist
+from .subscriptions import Subscription, VerifyPayment, admin_account, customer_account, local_today
+from . import razorpay_gateway as gateway
+
+router = APIRouter(prefix="/api")
+Category = Literal["Thali", "Curry", "Dal & Rice", "Breads & Sides", "Beverage"]
+
+
+class FoodItem(Base):
+    __tablename__ = "food_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[str] = mapped_column(String(300))
+    category: Mapped[str] = mapped_column(String(32))
+    price_rupees: Mapped[int]
+    subscription_lunch: Mapped[bool]
+
+
+class DailyMenu(Base):
+    __tablename__ = "daily_menus"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    service_date: Mapped[date] = mapped_column(unique=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    published_by: Mapped[int] = mapped_column(ForeignKey("customers.id"))
+
+
+class DailyMenuItem(Base):
+    __tablename__ = "daily_menu_items"
+    __table_args__ = (
+        UniqueConstraint("menu_id", "food_item_id", name="uq_daily_menu_food"),
+        CheckConstraint("price_rupees > 0", name="ck_daily_menu_price"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    menu_id: Mapped[int] = mapped_column(ForeignKey("daily_menus.id"), index=True)
+    food_item_id: Mapped[int] = mapped_column(ForeignKey("food_items.id"))
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(300))
+    category: Mapped[str] = mapped_column(String(32))
+    price_rupees: Mapped[int]
+    subscription_lunch: Mapped[bool]
+    available: Mapped[bool]
+
+
+class RegularOrder(Base):
+    __tablename__ = "regular_orders"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "request_id", name="uq_regular_order_request"),
+        UniqueConstraint("razorpay_order_id", name="uq_regular_razorpay_order"),
+        UniqueConstraint("razorpay_payment_id", name="uq_regular_razorpay_payment"),
+        CheckConstraint("total_rupees > 0", name="ck_regular_order_total"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    service_date: Mapped[date]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    fulfillment: Mapped[str] = mapped_column(String(16))
+    instructions: Mapped[str] = mapped_column(String(300))
+    total_rupees: Mapped[int]
+    payment_method: Mapped[str] = mapped_column(String(16))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
+    razorpay_order_id: Mapped[str | None] = mapped_column(String(96))
+    razorpay_payment_id: Mapped[str | None] = mapped_column(String(96))
+
+
+class RegularOrderLine(Base):
+    __tablename__ = "regular_order_lines"
+    __table_args__ = (
+        UniqueConstraint("order_id", "food_item_id", name="uq_regular_order_food"),
+        CheckConstraint("quantity > 0 AND unit_price_rupees > 0", name="ck_regular_order_line"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("regular_orders.id"), index=True)
+    food_item_id: Mapped[int] = mapped_column(ForeignKey("food_items.id"))
+    name: Mapped[str] = mapped_column(String(100))
+    quantity: Mapped[int]
+    unit_price_rupees: Mapped[int]
+
+
+class FoodInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(max_length=300)
+    category: Category
+    price_rupees: int = Field(gt=0, le=10000, strict=True)
+    subscription_lunch: bool = False
+
+
+class PublishInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    service_date: date
+    item_ids: list[int] = Field(min_length=1, max_length=100)
+    unavailable_ids: list[int] = Field(default_factory=list, max_length=100)
+
+
+class CartLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    food_item_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=20, strict=True)
+
+
+class OrderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_id: UUID
+    service_date: date
+    lines: list[CartLine] = Field(min_length=1, max_length=30)
+    expected_total_rupees: int = Field(gt=0, strict=True)
+    fulfillment: Literal["dine_in", "takeaway"]
+    instructions: str = Field(default="", max_length=300)
+    payment_method: Literal["counter", "razorpay"] = "counter"
+
+
+def food_dict(row):
+    return {key: getattr(row, key) for key in
+            ("name", "description", "category", "price_rupees", "subscription_lunch")}
+
+
+def menu_items(db, menu):
+    if not menu:
+        return []
+    rows = db.scalars(select(DailyMenuItem).where(DailyMenuItem.menu_id == menu.id)
+                      .order_by(DailyMenuItem.id))
+    return [dict(food_dict(row), id=row.food_item_id, available=row.available) for row in rows]
+
+
+def menu_for(db, service_date, lock=False):
+    query = select(DailyMenu).where(DailyMenu.service_date == service_date)
+    return db.scalar(query.with_for_update() if lock else query)
+
+
+@router.get("/admin/menu")
+def admin_menu(service_date: date | None = None, account: Customer = Depends(admin_account),
+               db: Session = Depends(database_session)):
+    today = local_today()
+    day = service_date or today
+    menu = menu_for(db, day)
+    catalog = db.scalars(select(FoodItem).order_by(FoodItem.id))
+    return {"admin": {"full_name": account.full_name}, "today": today, "service_date": day,
+            "catalog": [dict(food_dict(item), id=item.id) for item in catalog],
+            "published": menu is not None, "items": menu_items(db, menu)}
+
+
+@router.post("/admin/menu/items", status_code=201, dependencies=[Depends(allow_write)])
+def create_item(data: FoodInput, account: Customer = Depends(admin_account),
+                db: Session = Depends(database_session)):
+    row = FoodItem(**data.model_dump())
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        raise HTTPException(409, "A food item already uses that name.") from None
+    return dict(food_dict(row), id=row.id)
+
+
+@router.post("/admin/menu/items/{item_id}", dependencies=[Depends(allow_write)])
+def edit_item(item_id: int, data: FoodInput, account: Customer = Depends(admin_account),
+              db: Session = Depends(database_session)):
+    row = db.get(FoodItem, item_id)
+    if not row:
+        raise HTTPException(404, "Food item not found.")
+    for key, value in data.model_dump().items():
+        setattr(row, key, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        raise HTTPException(409, "A food item already uses that name.") from None
+    return dict(food_dict(row), id=row.id)
+
+
+@router.post("/admin/menu/publish", dependencies=[Depends(allow_write)])
+def publish_menu(data: PublishInput, account: Customer = Depends(admin_account),
+                 db: Session = Depends(database_session)):
+    if data.service_date < local_today():
+        raise HTTPException(422, "Past menus cannot be republished.")
+    selected = set(data.item_ids)
+    unavailable = set(data.unavailable_ids)
+    if len(selected) != len(data.item_ids) or not unavailable <= selected:
+        raise HTTPException(422, "Choose valid unique catalog items.")
+    menu = menu_for(db, data.service_date, lock=True)
+    catalog = list(db.scalars(select(FoodItem).where(FoodItem.id.in_(selected))
+                              .order_by(FoodItem.id).with_for_update()))
+    if len(catalog) != len(selected):
+        raise HTTPException(404, "A selected food item no longer exists.")
+    if not menu:
+        menu = DailyMenu(service_date=data.service_date, published_at=datetime.now(timezone.utc),
+                         published_by=account.id)
+        db.add(menu)
+        try:
+            db.flush()
+        except IntegrityError:
+            raise HTTPException(409, "Menu changed. Reload and retry.") from None
+    else:
+        for row in db.scalars(select(DailyMenuItem).where(DailyMenuItem.menu_id == menu.id)):
+            db.delete(row)
+        db.flush()
+        menu.published_at = datetime.now(timezone.utc)
+        menu.published_by = account.id
+    for item in catalog:
+        db.add(DailyMenuItem(menu_id=menu.id, food_item_id=item.id, **food_dict(item),
+                             available=item.id not in unavailable))
+    db.commit()
+    return {"published": True, "service_date": menu.service_date, "items": menu_items(db, menu)}
+
+
+@router.get("/customer/menu")
+def customer_menu(account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
+    today = local_today()
+    menu = menu_for(db, today)
+    booking = db.scalar(select(MealBooking).join(Subscription).where(
+        Subscription.customer_id == account.id, MealBooking.service_date == today,
+        MealBooking.skip_requested_at.is_(None), MealBooking.closed_at.is_(None)))
+    has_lunch = booking is not None and not db.scalar(select(CreditEntry.id).where(
+        CreditEntry.booking_id == booking.id, CreditEntry.delta == 1))
+    return {"customer": {"id": account.id, "full_name": account.full_name}, "today": today,
+            "published": menu is not None, "items": menu_items(db, menu), "subscription_lunch": has_lunch,
+            "razorpay_available": gateway.available()}
+
+
+def order_lines(db, order):
+    rows = db.scalars(select(RegularOrderLine).where(RegularOrderLine.order_id == order.id)
+                      .order_by(RegularOrderLine.id))
+    return [{"food_item_id": row.food_item_id, "name": row.name, "quantity": row.quantity,
+             "unit_price_rupees": row.unit_price_rupees} for row in rows]
+
+
+def describe_order(db, order):
+    return {"id": order.id, "service_date": order.service_date, "created_at": order.created_at,
+            "total_rupees": order.total_rupees, "payment_method": order.payment_method,
+            "payment_status": "paid" if order.confirmed_at else "pending",
+            "confirmed_at": order.confirmed_at, "fulfillment": order.fulfillment,
+            "instructions": order.instructions, "lines": order_lines(db, order)}
+
+
+def checkout_result(db, order, allow_checkout=True):
+    result = describe_order(db, order)
+    if allow_checkout and order.payment_method == "razorpay" and not order.confirmed_at:
+        result["checkout"] = gateway.checkout_options(order.razorpay_order_id, order.total_rupees * 100)
+    return result
+
+
+@router.post("/customer/orders", status_code=201, dependencies=[Depends(allow_write)])
+def place_order(data: OrderInput, account: Customer = Depends(customer_account),
+                db: Session = Depends(database_session)):
+    db.execute(select(Customer.id).where(Customer.id == account.id).with_for_update())
+    quantities = {line.food_item_id: line.quantity for line in data.lines}
+    if len(quantities) != len(data.lines):
+        raise HTTPException(422, "Use one cart line per food item.")
+    previous = db.scalar(select(RegularOrder).where(RegularOrder.customer_id == account.id,
+                         RegularOrder.request_id == str(data.request_id)))
+    if previous:
+        stored = {line["food_item_id"]: line["quantity"] for line in order_lines(db, previous)}
+        if (stored != quantities or previous.service_date != data.service_date or
+                previous.total_rupees != data.expected_total_rupees or
+                previous.payment_method != data.payment_method or
+                previous.fulfillment != data.fulfillment or previous.instructions != data.instructions):
+            raise HTTPException(409, "This checkout request already contains a different cart.")
+        # A repeated create must not reopen checkout without checking provider state.
+        return checkout_result(db, previous, allow_checkout=False)
+    if data.service_date != local_today():
+        raise HTTPException(422, "Order from today's published menu.")
+    menu = menu_for(db, data.service_date, lock=True)
+    if not menu:
+        raise HTTPException(409, "Today's menu is not published.")
+    items = {item["id"]: item for item in menu_items(db, menu) if item["available"]}
+    if not quantities.keys() <= items.keys():
+        raise HTTPException(409, "A cart item is unavailable. Refresh the menu.")
+    total = sum(items[item_id]["price_rupees"] * quantity for item_id, quantity in quantities.items())
+    if total != data.expected_total_rupees:
+        raise HTTPException(409, "Menu pricing changed. Refresh your cart.")
+    order = RegularOrder(customer_id=account.id, request_id=str(data.request_id),
+                         service_date=data.service_date, created_at=datetime.now(timezone.utc),
+                         fulfillment=data.fulfillment, instructions=data.instructions, total_rupees=total,
+                         payment_method=data.payment_method)
+    if data.payment_method == "razorpay":
+        order.razorpay_order_id = gateway.create_order(total * 100)
+    db.add(order)
+    db.flush()
+    for item_id, quantity in quantities.items():
+        item = items[item_id]
+        db.add(RegularOrderLine(order_id=order.id, food_item_id=item_id, name=item["name"],
+                                quantity=quantity, unit_price_rupees=item["price_rupees"]))
+    db.commit()
+    return checkout_result(db, order)
+
+
+def owned_online_order(order_id, account, db):
+    row = db.scalar(select(RegularOrder).where(RegularOrder.id == order_id,
+                    RegularOrder.customer_id == account.id).with_for_update())
+    if not row:
+        raise HTTPException(404, "Order not found.")
+    if row.payment_method != "razorpay" or not row.razorpay_order_id:
+        raise HTTPException(409, "This order uses counter payment.")
+    return row
+
+
+@router.post("/customer/orders/{order_id}/verify-payment", dependencies=[Depends(allow_write)])
+def verify_order(order_id: int, data: VerifyPayment, account: Customer = Depends(customer_account),
+                 db: Session = Depends(database_session)):
+    row = owned_online_order(order_id, account, db)
+    if data.razorpay_order_id != row.razorpay_order_id:
+        raise HTTPException(400, "Payment order does not match.")
+    gateway.verify_signature(row.razorpay_order_id, data.razorpay_payment_id, data.razorpay_signature)
+    if row.confirmed_at:
+        if row.razorpay_payment_id != data.razorpay_payment_id:
+            raise HTTPException(409, "Order already paid.")
+    else:
+        row.razorpay_payment_id = gateway.captured_payment(
+            row.razorpay_order_id, data.razorpay_payment_id, row.total_rupees * 100)
+        row.confirmed_at = datetime.now(timezone.utc)
+        db.commit()
+    return describe_order(db, row)
+
+
+@router.post("/customer/orders/{order_id}/resume-payment", dependencies=[Depends(allow_write)])
+def resume_order(order_id: int, account: Customer = Depends(customer_account),
+                 db: Session = Depends(database_session)):
+    row = owned_online_order(order_id, account, db)
+    if not row.confirmed_at:
+        payment_id = gateway.reconcile_order(row.razorpay_order_id, row.total_rupees * 100)
+        if payment_id:
+            row.razorpay_payment_id = payment_id
+            row.confirmed_at = datetime.now(timezone.utc)
+            db.commit()
+    return checkout_result(db, row, allow_checkout=row.service_date == local_today())
+
+
+@router.get("/admin/food-orders")
+def admin_orders(account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
+    rows = db.execute(select(RegularOrder, Customer.full_name).join(Customer, Customer.id == RegularOrder.customer_id)
+                      .order_by(RegularOrder.id.desc()))
+    return {"admin": {"full_name": account.full_name}, "today": local_today(),
+            "orders": [dict(describe_order(db, row), customer_name=name) for row, name in rows]}
+
+
+@router.post("/admin/food-orders/{order_id}/confirm", dependencies=[Depends(allow_write)])
+def confirm_order(order_id: int, account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
+    row = db.scalar(select(RegularOrder).where(RegularOrder.id == order_id).with_for_update())
+    if not row:
+        raise HTTPException(404, "Order not found.")
+    if row.payment_method != "counter":
+        raise HTTPException(409, "Online payments require gateway verification.")
+    if not row.confirmed_at:
+        if row.service_date != local_today():
+            raise HTTPException(409, "This order's service date has passed.")
+        row.confirmed_at = datetime.now(timezone.utc)
+        row.confirmed_by = account.id
+        db.commit()
+    return describe_order(db, row)
+
+
+@router.get("/customer/history")
+def history(account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
+    now = now_ist()
+    bookings = db.scalars(select(MealBooking).join(Subscription).where(Subscription.customer_id == account.id)
+                          .order_by(MealBooking.service_date.desc(), MealBooking.id.desc()))
+    ledger = []
+    for booking in bookings:
+        entries = {entry.delta: entry for entry in db.scalars(select(CreditEntry)
+                   .where(CreditEntry.booking_id == booking.id))}
+        ledger.append({"id": booking.id, "date": booking.service_date,
+                       "status": day_status(booking, entries, now), "credit_delta": sum(entries),
+                       "skip_requested_at": aware(booking.skip_requested_at) if booking.skip_requested_at else None,
+                       "corrected": 1 in entries})
+    orders = db.scalars(select(RegularOrder).where(RegularOrder.customer_id == account.id)
+                        .order_by(RegularOrder.id.desc()))
+    return {"customer": {"id": account.id, "full_name": account.full_name}, "today": now.date(),
+            "meals": ledger, "orders": [describe_order(db, row) for row in orders]}

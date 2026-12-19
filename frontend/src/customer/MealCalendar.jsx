@@ -170,6 +170,7 @@ export default function MealCalendar() {
               <dl><dt>Meal</dt><dd>Lunch</dd><dt>Service time</dt><dd>{timeLabel(chosen.service_at)}</dd>
                 <dt>Skip cutoff</dt><dd>{timeLabel(chosen.cutoff_at)}</dd>
                 <dt>Credits used</dt><dd>{chosen.status === 'charged' ? '1' : '0'}</dd></dl>
+              <Link className="action-outline" to={'/customer/calendar/' + plan.id + '/' + chosen.date}>Meal details</Link>
               <form onSubmit={submitSkip}>
                 <h2>Plan a skip</h2><p>Skip the selected lunch or a range of dates.</p>
                 <label htmlFor="skip-end">Skip through (inclusive)</label>

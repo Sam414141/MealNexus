@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarDays, CreditCard, LayoutDashboard } from 'lucide-react'
+import { CalendarDays, CreditCard, LayoutDashboard, ShoppingBag, Utensils } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { api, authError } from '../api/client'
 import { addDays, formatDate, mealLabels } from '../customer/subscriptionUtils'
@@ -80,6 +80,8 @@ export default function SchedulingReview() {
         <div>MealNexus<small>Admin Console</small></div></div>
       <nav aria-label="Administrator navigation">
         <NavLink to="/admin/dashboard"><LayoutDashboard size={20} />Overview</NavLink>
+        <NavLink to="/admin/menu"><Utensils size={20} />Daily Menu Editor</NavLink>
+        <NavLink to="/admin/orders"><ShoppingBag size={20} />Regular food orders</NavLink>
         <NavLink to="/admin/scheduling"><CalendarDays size={20} />Scheduling &amp; Credit Review</NavLink>
         <NavLink to="/admin/payments"><CreditCard size={20} />Payments &amp; Reports</NavLink>
       </nav>

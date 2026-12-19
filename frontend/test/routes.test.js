@@ -20,9 +20,15 @@ for (const [path, heading] of [
   ['/customer/dashboard', 'Customer dashboard'],
   ['/customer/plans', 'Meal Subscription Plans'],
   ['/customer/calendar', 'Meal Calendar'],
+  ['/customer/calendar/1/2026-12-19', 'Meal Details &amp; Service Preference'],
+  ['/customer/menu', 'Today&#x27;s Daily Menu'],
+  ['/customer/orders', 'Regular Food Order &amp; Cart'],
+  ['/customer/history', 'Meal &amp; Order History'],
   ['/customer/checkout/standard', 'Subscription Checkout'],
   ['/admin/payments', 'Counter payments'],
   ['/admin/scheduling', 'Scheduling &amp; Credit Review'],
+  ['/admin/menu', 'Menu &amp; Daily Menu Management'],
+  ['/admin/orders', 'Regular food orders'],
   ['/missing', 'Page not found'],
 ]) {
   test(`renders ${path}`, () => {
