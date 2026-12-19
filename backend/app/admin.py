@@ -152,6 +152,9 @@ def edit_account(account_id: int, data: AccountEdit, account: Customer = Depends
     mobile = normalize_mobile(data.mobile) if data.mobile else None
     if data.mobile and mobile is None:
         raise HTTPException(422, "Enter a valid Indian mobile number.")
+    if row.email != data.email.lower():
+        from .self_service import invalidate_resets
+        invalidate_resets(db, row.id)
     row.full_name, row.email, row.mobile = data.full_name, data.email.lower(), mobile
     commit_unique(db, "An account already uses this email or mobile number.")
     return account_details(row)
@@ -163,6 +166,8 @@ def account_status(account_id: int, data: AccountStatus, account: Customer = Dep
     row = editable_account(db, account_id)
     row.is_active = data.active
     if not data.active:
+        from .self_service import invalidate_resets
+        invalidate_resets(db, row.id)
         db.execute(delete(CustomerSession).where(CustomerSession.customer_id == row.id))
     db.commit()
     return account_details(row)

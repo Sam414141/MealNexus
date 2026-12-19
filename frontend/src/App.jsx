@@ -1,5 +1,8 @@
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import CustomerSignIn from './signin/CustomerSignIn'
+import PasswordRecovery from './signin/PasswordRecovery'
+import Profile, { AccountSecurity } from './customer/Profile'
+import Notifications from './customer/Notifications'
 import Register from './customer/Register'
 import Dashboard from './customer/Dashboard'
 import AdminDashboard from './admin/AdminDashboard'
@@ -23,8 +26,13 @@ export default function App() {
   return <Routes>
     <Route path="/" element={<Navigate to="/signin" replace />} />
     <Route path="/signin" element={<CustomerSignIn />} />
+    <Route path="/forgot-password" element={<PasswordRecovery key="forgot" />} />
+    <Route path="/reset-password" element={<PasswordRecovery key="reset" reset />} />
+    <Route path="/account/security" element={<AccountSecurity />} />
     <Route path="/register" element={<Register />} />
     <Route path="/customer/dashboard" element={<Dashboard />} />
+    <Route path="/customer/profile" element={<Profile />} />
+    <Route path="/customer/notifications" element={<Notifications />} />
     <Route path="/customer/plans" element={<MealPlans />} />
     <Route path="/customer/calendar" element={<MealCalendar />} />
     <Route path="/customer/calendar/:subscriptionId/:date" element={<MealDetails />} />

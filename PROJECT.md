@@ -28,10 +28,13 @@
 - Chunk 6: admin overview, user and staff access controls, editable plans, subscription balances, saved timing proposals, combined transactions, ingredient stock ledger and monthly reports with CSV export. Migration 0008 applied locally with approval, branch feature/admin-controls.
 - Chunk 6 checks: 41 automated tests, build, dependency checks, isolated PostgreSQL upgrade/downgrade/concurrent stock edits, and desktop/tablet/phone preview passed. Local API port 8002 database health and all seven authenticated admin endpoints returned 200.
 - Chunk 6 pre-push: 41 tests and build passed. Gitleaks, credential checks, npm audit, Trivy npm lockfile and Python OSV advisory checks clean (local pip upgraded to 26.3.1). Native Semgrep timed out; independent checks of both local rules and all 14 admin route guards passed.
+- Chunk 7: customer profile/address, password change with session revocation, SMTP-ready customer recovery, in-app reminders and transaction/meal notifications with read state, and CI workflow. Migration 0009 applied locally with approval after isolated PostgreSQL tests. Branch feature/final-integration.
+- Chunk 7 checks: 51 automated tests (including PostgreSQL upgrades/downgrades, connected customer/admin/staff flows and concurrent one-time recovery), frontend build, npm audit and responsive profile/notification workflows passed. Local API health, admin and staff sign-in verified after migration; scheduler enabled. CI will run after publication; live SMTP delivery remains unconfigured.
+- Chunk 7 pre-push: 51 tests, build, governance, Gitleaks history/index, local credential checks, npm audit, Trivy npm lockfile and Python OSV checks passed. Native Semgrep timed out; independent checks of both local rules and the seven new endpoint guards passed.
 
 ## Key rules
 
-- Plans: Starter â‚¹1,350/15 credits/20 days, Standard â‚¹2,400/30/40, Extended â‚¹3,375/45/60.
+- Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.
 - Confirm payment before activation. Reject overlaps. Upcoming plans start on the selected date. Keep regular paid orders separate.
 - Demo lunch at 13:00 IST, skips through four-hour cutoff, rolling seven-day bookings and planned skips within validity. Charge once after cutoff. Eligible skips preserve credits without extending validity. Restore only a proven erroneous debit with a private admin reason. Attendance never charges again.
 - Worker starts prospectively and settles existing due bookings on restart. Unrecorded past meals receive no automatic debit.
@@ -41,6 +44,8 @@
 
 - Stock edits record quantities, thresholds, reasons and administrators; automatic ingredient deductions await recipe rules. Report revenue counts confirmed receipts only. Timing proposals are saved for review without activating them.
 
+- Customer recovery uses expiring hashed, single-use email tokens. Password changes revoke sessions. Alerts derive from confirmed transactions/ledger and the scheduler. Address format validation does not determine delivery eligibility.
+
 ## Next
 
-Review feature branches, finish Figma asset verification and confirm unresolved service policies. Pending: meal timing approval, cancellation/delivery, preferences, password recovery, reminders, recipe-based stock consumption, webhook/refund/live payments and CI/deployment.
+Teammate review and merge, configured SMTP/email notification delivery, CI verification and deployment preparation. User approved retaining demo rules until meal timing, delivery eligibility, cancellation/refunds and recipe stock policies are finalized. Live payments/webhooks remain pending.

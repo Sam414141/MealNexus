@@ -26,6 +26,9 @@ class Customer(Base):
     is_admin: Mapped[bool] = mapped_column(default=False, server_default="false")
     is_staff: Mapped[bool] = mapped_column(default=False, server_default="false")
     is_active: Mapped[bool] = mapped_column(default=True, server_default="true")
+    delivery_address: Mapped[str | None] = mapped_column(String(350))
+    delivery_locality: Mapped[str | None] = mapped_column(String(120))
+    delivery_pincode: Mapped[str | None] = mapped_column(String(6))
     password_hash: Mapped[str] = mapped_column(String(192))
 
     @property
@@ -200,6 +203,8 @@ def dashboard(customer: Customer = Depends(current_account), db: Session = Depen
             if item["status"] == "active":
                 activity = recent
         subscriptions.append(item)
+    from .notifications import feed
+    notices = feed(db, customer.id, limit=5)
     return {
         "customer": {"id": customer.id, "full_name": customer.full_name},
         "subscription": next((item for item in subscriptions if item["status"] == "active"), None),
@@ -209,6 +214,8 @@ def dashboard(customer: Customer = Depends(current_account), db: Session = Depen
         "today": today,
         "next_meal": next_meal,
         "meal_activity": activity,
+        "notifications": notices["notifications"],
+        "unread_notifications": notices["unread"],
     }
 
 

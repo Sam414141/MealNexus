@@ -17,6 +17,11 @@ after(() => server?.close())
 for (const [path, heading] of [
   ['/signin', 'MealNexus'],
   ['/register', 'Create account'],
+  ['/forgot-password', 'Forgot password'],
+  ['/reset-password', 'Reset password'],
+  ['/customer/profile', 'Profile'],
+  ['/account/security', 'Account security'],
+  ['/customer/notifications', 'Notifications'],
   ['/customer/dashboard', 'Customer dashboard'],
   ['/customer/plans', 'Meal Subscription Plans'],
   ['/customer/calendar', 'Meal Calendar'],

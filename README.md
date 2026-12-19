@@ -43,10 +43,14 @@ Admins create staff accounts from Users & Staff. Staff sign in using the existin
 
 Admin Overview shows operational totals and low-stock alerts. Users & Staff manages customer/staff access, Plans & Subscriptions edits the plan catalog, Service Timings saves proposals, and Payments & Reports includes transactions, ingredient stock and CSV monthly reports.
 
+Customers can edit their profile/address, view and mark in-app notifications, and change their password. Staff/admin can change their password from their workspace. Customer email recovery requires SMTP settings in the private backend .env (see .env.example). Live email delivery needs configuration; reset tests use synthetic captured messages.
+
 On the existing local preview, the ignored frontend override points to API port 8002. Use that port for Uvicorn on this machine.
 
 ## Checks
 
 Run npm test and npm run build in frontend. In backend run the virtual environment's python -m pytest -q, pip check and alembic upgrade head --sql. From root run python scripts/check_governance.py.
+
+The CI workflow runs frontend checks and backend tests on a disposable PostgreSQL service. To run the PostgreSQL tests locally, set MEALNEXUS_TEST_DATABASE_URL to the local development/test PostgreSQL connection string within your private terminal environment; tests create and remove uniquely named schemas. Run from backend.
 
 Use feature branches and reviewed pull requests.

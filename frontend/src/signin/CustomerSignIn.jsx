@@ -7,7 +7,7 @@ import './signin.css'
 export default function CustomerSignIn() {
   const navigate = useNavigate()
   const location = useLocation()
-  const [notice, setNotice] = useState(location.state?.registered ? 'Account created. Sign in to continue.' : '')
+  const [notice, setNotice] = useState(location.state?.notice || (location.state?.registered ? 'Account created. Sign in to continue.' : ''))
   const [busy, setBusy] = useState(false)
 
   async function submit(event) {
@@ -50,7 +50,7 @@ export default function CustomerSignIn() {
             <div className="signin-field">
               <div className="signin-row">
                 <label htmlFor="signin-password">Password</label>
-                <button className="signin-link" type="button" onClick={() => setNotice('Password recovery is not available yet.')}>Forgot password?</button>
+                <Link className="signin-link" to="/forgot-password">Forgot password?</Link>
               </div>
               <input id="signin-password" name="password" type="password" autoComplete="current-password" required placeholder="••••••••••" />
             </div>

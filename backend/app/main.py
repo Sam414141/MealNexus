@@ -16,6 +16,8 @@ from .meals import router as meals_router, scheduler_tick
 from .food import router as food_router
 from .staff import router as staff_router
 from .admin import router as admin_router
+from .self_service import router as self_service_router
+from .notifications import router as notifications_router
 
 
 async def schedule_lunches(stop):
@@ -57,6 +59,8 @@ app.include_router(meals_router)
 app.include_router(food_router)
 app.include_router(staff_router)
 app.include_router(admin_router)
+app.include_router(self_service_router)
+app.include_router(notifications_router)
 
 
 @app.exception_handler(RequestValidationError)

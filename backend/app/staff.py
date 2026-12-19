@@ -221,6 +221,8 @@ def update_kitchen(kind: Source, record_id: int, data: KitchenUpdate,
     task.updated_at, task.updated_by = datetime.now(timezone.utc), account.id
     if data.status == "ready" and service_mode(kind, record) == "takeaway":
         task.pickup_code = "PK-" + secrets.token_hex(6).upper()
+    from .notifications import kitchen_notice
+    kitchen_notice(db, kind, record, subscription, task)
     db.commit()
     return task_state(task)
 
@@ -305,5 +307,7 @@ def handover(kind: Source, record_id: int, data: HandoverInput,
             task.problem_reason = data.reason
     task.handover_at, task.handover_by = now, account.id
     task.updated_at, task.updated_by = now, account.id
+    from .notifications import kitchen_notice
+    kitchen_notice(db, kind, record, subscription, task)
     db.commit()
     return task_state(task)

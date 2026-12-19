@@ -29,7 +29,7 @@ function StaffShell({ staff, children }) {
       <div>MealNexus Staff<small>Kitchen &amp; Counter Operations</small></div></div>
       <nav aria-label="Staff navigation"><NavLink to="/staff/kitchen">Kitchen Orders</NavLink>
         <NavLink to="/staff/attendance">Verify Meal</NavLink><NavLink to="/staff/handover">Handover</NavLink>
-        <button onClick={signOut}>Sign out</button></nav></header>
+        <Link to="/account/security">Change password</Link><button onClick={signOut}>Sign out</button></nav></header>
     <main className="staff-main"><small className="staff-name">Signed in as {staff.full_name}</small>
       {error && <p role="alert">{error}</p>}{children}</main>
   </div>

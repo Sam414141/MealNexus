@@ -1,0 +1,30 @@
+.profile-main .portal-heading button { margin: 0; }
+.profile-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; align-items: start; }
+.profile-grid section { padding: 24px; min-width: 0; }
+.profile-form { display: grid; gap: 12px; margin-top: 16px; }
+.profile-form label { display: grid; gap: 5px; font-size: 13px; min-width: 0; }
+.profile-form input,.profile-form textarea { width: 100%; min-width: 0; padding: 10px 12px; background: white; color: #191c1b;
+  border: 1px solid #c0c9c2; border-radius: 7px; font: inherit; }
+.profile-form textarea { resize: vertical; }
+.profile-address-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.profile-form button { margin: 0; }
+.profile-form p { font-size: 12px; }
+.portal .profile-error { color: #a02e23; }
+.portal .notice-panel { padding: 0; overflow: hidden; }
+.notice-panel > p { padding: 18px; }
+.notice-list { list-style: none; padding: 0; margin: 0; }
+.notice-list li { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: start; gap: 12px;
+  padding: 14px 18px; border-bottom: 1px solid #dce5dd; }
+.notice-list li:last-child { border: 0; }
+.notice-list .notice-unread { background: #f0f5f0; }
+.notice-icon { display: grid; place-items: center; width: 34px; height: 34px; color: #04442f; background: #dceee5; border-radius: 50%; }
+.notice-icon.notice-reminder { color: #754700; background: #fce8c9; }
+.notice-icon.notice-order { color: #28536c; background: #dfeef7; }
+.notice-dot { display: inline-block; width: 7px; height: 7px; margin-right: 7px; background: #04442f; border-radius: 50%; vertical-align: middle; }
+.notice-list p { font-size: 13px; margin-top: 4px; }
+.notice-list time { font-size: 12px; color: #404943; white-space: nowrap; }
+.portal nav .unread-badge { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; min-width: 20px;
+  border-radius: 12px; padding: 2px 6px; color: white; background: #04442f; font-size: 12px; }
+@media (max-width: 720px) { .profile-grid { grid-template-columns: 1fr; } .profile-grid section { padding: 16px; } }
+@media (max-width: 560px) { .notice-list li { grid-template-columns: 34px minmax(0,1fr); padding: 12px; }
+  .notice-list time { grid-column: 2; white-space: normal; } }

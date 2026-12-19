@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CalendarDays, Clock, CreditCard, LayoutDashboard, ShoppingBag, Users, Utensils, WalletCards } from 'lucide-react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api, authError } from '../api/client'
 import brand from '../customer/icons/brand.svg'
 import '../customer/customer.css'
@@ -36,7 +36,7 @@ export default function AdminSidebar({ admin }) {
     <nav aria-label="Administrator navigation">{links.map(([path, label, Icon]) =>
       <NavLink key={path} to={path} className={path === '/admin/payments' && ['/admin/inventory', '/admin/reports'].includes(pathname) ? 'admin-nav-active' : undefined}>
         <Icon size={18} aria-hidden="true" />{label}</NavLink>)}</nav>
-    <div className="portal-identity payment-identity">{admin.full_name} (Admin)<button onClick={signOut}>Sign out</button>
+    <div className="portal-identity payment-identity"><div>{admin.full_name} (Admin)<small><Link to="/account/security">Change password</Link></small></div><button onClick={signOut}>Sign out</button>
       {error && <p role="alert">{error}</p>}</div>
   </aside>
 }

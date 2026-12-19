@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { api, authError } from '../api/client'
+import utensils from './assets/utensils.svg'
+import './signin.css'
+
+export default function PasswordRecovery({ reset = false }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('token') || '')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [sent, setSent] = useState(false)
+  useEffect(() => {
+    if (reset && location.hash) navigate('/reset-password', { replace: true })
+  }, [reset, location.hash, navigate])
+  async function submit(event) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    if (reset && fields.get('password') !== fields.get('confirm')) {
+      setNotice('New passwords must match.')
+      return
+    }
+    setBusy(true)
+    setNotice('')
+    try {
+      if (reset) {
+        await api.post('/auth/reset-password', { token, new_password: fields.get('password') })
+        navigate('/signin', { replace: true, state: { notice: 'Password reset. Sign in with your new password.' } })
+      } else {
+        await api.post('/auth/forgot-password', { identifier: fields.get('identifier') })
+        setSent(true)
+        setNotice('If your account is eligible, a reset link will be sent to its registered email address.')
+      }
+    } catch (err) { setNotice(authError(err)) } finally { setBusy(false) }
+  }
+  return <main className="signin"><div className="signin-panel">
+    <div className="signin-brand"><span className="signin-mark"><img src={utensils} width="26" height="26" alt="" /></span>
+      <h1>{reset ? 'Reset password' : 'Forgot password'}</h1><p>MealNexus · Account recovery</p></div>
+    <section className="signin-card">
+      <h2>{reset ? 'Choose a new password' : 'Recover your customer account'}</h2>
+      {!reset && <p>Staff and administrators can contact the mess administrator for account recovery.</p>}
+      {reset && !token ? <p>This link is missing its recovery token. <Link to="/forgot-password">Request a new link</Link>.</p> :
+        <form onSubmit={submit}>
+          {!reset ? <div className="signin-field"><label htmlFor="recovery-identifier">Email or Mobile Number</label>
+            <input id="recovery-identifier" name="identifier" required maxLength={254} autoComplete="username" /></div> : <>
+              <div className="signin-field"><label htmlFor="recovery-password">New password</label>
+                <input id="recovery-password" name="password" type="password" required minLength={8} maxLength={128} autoComplete="new-password" /></div>
+              <div className="signin-field"><label htmlFor="recovery-confirm">Confirm new password</label>
+                <input id="recovery-confirm" name="confirm" type="password" required minLength={8} maxLength={128} autoComplete="new-password" /></div>
+            </>}
+          <button className="signin-submit" disabled={busy || sent}>{busy ? 'Working…' : reset ? 'Reset password' : 'Send reset link'}</button>
+        </form>}
+      <p role="status">{notice}</p>
+      <Link to="/signin">Back to sign in</Link>
+    </section>
+  </div></main>
+}

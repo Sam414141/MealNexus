@@ -175,7 +175,11 @@ def scheduler_tick():
             subscription = db.scalar(select(Subscription).where(
                 Subscription.id == subscription_id).with_for_update())
             if subscription and subscription.confirmed_at:
-                settle_and_schedule(db, subscription, now_ist())
+                now = now_ist()
+                settle_and_schedule(db, subscription, now)
+                db.flush()
+                from .notifications import service_alerts
+                service_alerts(db, subscription, now)
                 db.commit()
 
 
