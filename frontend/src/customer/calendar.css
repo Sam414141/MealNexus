@@ -1,0 +1,54 @@
+.calendar-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.calendar-summary section { padding:18px; }
+.calendar-summary svg { float:right; color:#04442f; }
+.calendar-summary strong { display:block; margin-top:8px; font:18px Alata,sans-serif; }
+.calendar-summary label,.calendar-detail label,.credit-reason label { display:block; margin:8px 0; font-weight:600; }
+.meal-calendar select,.meal-calendar input,.credit-review select,.credit-review textarea { font:inherit; width:100%; padding:10px; border:1px solid #c0c9c2; border-radius:8px; background:white; color:inherit; }
+.calendar-info { display:flex; align-items:flex-start; gap:10px; padding:14px 16px; background:#e6eee7; border-radius:10px; color:#04442f; }
+.calendar-info svg { flex-shrink:0; margin-top:2px; }
+.calendar-info p { margin:0; }
+.calendar-layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(230px,1fr); gap:16px; align-items:start; }
+.calendar-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:20px; }
+.calendar-heading div { display:flex; gap:6px; }
+.calendar-heading button { margin:0; padding:6px; display:grid; place-items:center; }
+.calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; }
+.calendar-weekday { text-align:center; font-weight:500; color:#59665d; padding-bottom:6px; }
+.portal .calendar-day { border:1px solid transparent; margin:0; border-radius:6px; padding:6px; min-height:72px; display:flex; align-items:flex-start; flex-direction:column; text-align:left; color:#202824; overflow-wrap:anywhere; }
+.calendar-day strong { font-weight:600; }
+.calendar-day small { margin-top:5px; font-size:11px; line-height:1.25; }
+.calendar-status-compact { display:none; }
+.portal .calendar-day[aria-pressed="true"] { outline:2px solid #04442f; outline-offset:1px; }
+.portal .calendar-day:disabled { cursor:default; opacity:.65; }
+.calendar-day.outside { color:#79837c; background:#f1f3f0; }
+.portal .scheduled,.calendar-legend .scheduled { background:#d7eadc; color:#174b31; }
+.portal .available,.calendar-legend .available { background:#edf2fa; color:#36536d; }
+.portal .skipped,.calendar-legend .skipped { background:#fff0ce; color:#775008; }
+.portal .charged,.calendar-legend .charged { background:#dcece9; color:#12584b; }
+.portal .reversed,.calendar-legend .reversed { background:#e8e1f5; color:#4d3677; }
+.portal .awaiting_charge,.calendar-legend .awaiting_charge { background:#f8e6dc; color:#793d21; }
+.portal .unavailable,.calendar-legend .unavailable { background:#edf0ed; color:#59645c; }
+.calendar-legend { display:flex; flex-wrap:wrap; gap:10px 16px; margin-top:16px; color:#404943; font-size:12px; }
+.calendar-legend span { display:flex; align-items:center; gap:5px; }
+.calendar-legend i { display:block; width:12px; height:12px; border:1px solid #c0c9c2; border-radius:3px; }
+.meal-badge { display:inline-block; padding:5px 10px; border-radius:14px; margin:10px 0; white-space:nowrap; }
+.calendar-detail dl { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:12px 0 24px; }
+.calendar-detail dt { color:#59665d; }
+.calendar-detail dd { margin:0; text-align:right; font-weight:500; }
+.calendar-detail form { border-top:1px solid #c0c9c2; padding-top:16px; }
+.calendar-detail form button { width:100%; }
+.credit-review .payment-heading { flex-wrap:wrap; }
+.credit-review .payment-heading select { width:auto; }
+.credit-reason { border:1px solid #c0c9c2; padding:16px; border-radius:10px; margin-top:16px; }
+.credit-reason textarea { resize:vertical; min-height:86px; }
+.credit-reason button { margin-right:8px; }
+@media (max-width:1200px) { .calendar-layout { grid-template-columns:1fr; } }
+@media (max-width:650px) {
+  .calendar-summary { grid-template-columns:1fr; gap:8px; }
+  .meal-calendar .calendar-panel { padding:12px; }
+  .calendar-grid { gap:3px; font-size:12px; }
+  .portal .calendar-day { padding:4px; min-height:60px; }
+  .calendar-day small { font-size:9px; white-space:nowrap; }
+  .calendar-status-full { display:none; }
+  .calendar-status-compact { display:inline; }
+  .calendar-detail { padding:16px; }
+}

@@ -1,0 +1,18 @@
+{
+  "rules": [
+    {
+      "id": "mealnexus-interpolated-sql",
+      "languages": ["python"],
+      "message": "Bind user values separately from SQL text.",
+      "severity": "ERROR",
+      "pattern": "sqlalchemy.text(f\"...{$VALUE}...\")"
+    },
+    {
+      "id": "mealnexus-raw-html",
+      "languages": ["javascript", "typescript"],
+      "message": "Review raw HTML rendering and the source of the input.",
+      "severity": "ERROR",
+      "pattern": "<$TAG ... dangerouslySetInnerHTML={$VALUE} ... />"
+    }
+  ]
+}

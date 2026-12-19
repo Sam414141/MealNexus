@@ -9,7 +9,7 @@ class Base(DeclarativeBase):
 
 
 engine = create_engine(
-    DATABASE_URL, pool_pre_ping=True, pool_timeout=3, connect_args={"connect_timeout": 3}
+    DATABASE_URL, pool_pre_ping=True, pool_timeout=3, hide_parameters=True, connect_args={"connect_timeout": 3}
 )
 
 

@@ -1,26 +1,61 @@
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
-from .config import CORS_ORIGINS
+from .config import CORS_ORIGINS, MEAL_SCHEDULER_ENABLED
 from .database import check_database, engine
+from .accounts import router
+from .subscriptions import router as subscriptions_router
+from .meals import router as meals_router, scheduler_tick
+
+
+async def schedule_lunches(stop):
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(scheduler_tick)
+        except Exception:
+            logging.getLogger(__name__).error("Meal scheduling tick failed; retrying.")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=30)
+        except TimeoutError:
+            pass
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
-    engine.dispose()
+    stop = asyncio.Event()
+    task = asyncio.create_task(schedule_lunches(stop)) if MEAL_SCHEDULER_ENABLED else None
+    try:
+        yield
+    finally:
+        stop.set()
+        if task:
+            await task
+        engine.dispose()
 
 
 app = FastAPI(title="MealNexus API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_methods=["GET"],
-    allow_headers=["Accept", "Content-Type"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Accept", "Content-Type", "X-MealNexus-Client"],
 )
+app.include_router(router)
+app.include_router(subscriptions_router)
+app.include_router(meals_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    return JSONResponse(status_code=422, content={"detail": "Check the entered fields."})
 
 
 @app.get("/api/health")
