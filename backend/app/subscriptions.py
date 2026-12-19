@@ -73,7 +73,7 @@ def describe(row, today):
 
 
 def customer_account(account: Customer = Depends(current_account)):
-    if account.is_admin:
+    if account.role != "customer":
         raise HTTPException(403, "Customer access required.")
     return account
 

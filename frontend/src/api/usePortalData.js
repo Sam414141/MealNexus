@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, authError } from './client'
+import { api, authError, redirectForbidden } from './client'
 
 export default function usePortalData(path, role = 'customer') {
   const navigate = useNavigate()
@@ -17,7 +17,7 @@ export default function usePortalData(path, role = 'customer') {
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate(role === 'admin' ? '/customer/dashboard' : '/admin/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
     })
     return () => controller.abort()
@@ -25,7 +25,7 @@ export default function usePortalData(path, role = 'customer') {
 
   function handleError(err) {
     if (err.response?.status === 401) navigate('/signin', { replace: true })
-    else if (err.response?.status === 403) navigate(role === 'admin' ? '/customer/dashboard' : '/admin/dashboard', { replace: true })
+    else if (err.response?.status === 403) redirectForbidden(navigate)
     else setError(authError(err))
   }
 

@@ -20,6 +20,10 @@
 - Chunk 4 checks: 27 automated tests and build passed; isolated PostgreSQL migration, menu publication, cart, counter confirmation, history and credit isolation verified. Figma food image export remains pending.
 - Chunk 4 pre-push: Gitleaks, credential checks, npm audit and Trivy npm lockfile clean. Native Semgrep again did not complete; independent review of both local rules found no issues.
 - Local preview uses API port 8002 through the ignored frontend environment override; database health 200.
+- Chunk 5: staff role and admin provisioning, committed kitchen queue, manual attendance, code-verified pickup and assigned tiffin dispatch/delivery/problem recording. Migration 0007 applied locally with approval. Branch feature/staff-operations.
+- Chunk 5 checks: 32 automated tests, build, isolated PostgreSQL migration/concurrent attendance checks and responsive staff browser workflows passed.
+- Local staff login verified; credentials stored in ignored local ENV. Legacy API port 8000 retired; current port 8002 has database health 200.
+- Chunk 5 pre-push: Gitleaks history/index, local credential check, npm audit and Trivy npm lockfile clean. Native Semgrep did not complete on Windows; independent local rule checks found no issues.
 
 ## Key rules
 
@@ -29,9 +33,10 @@
 - Worker starts prospectively and settles existing due bookings on restart. Unrecorded past meals receive no automatic debit.
 - Customer sees own data. Admin provisioning is separate.
 - Regular food orders use published prices and immutable receipt lines, with independent payment confirmation. Subscription service preferences, delivery and order timing policies remain provisional.
+- Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. Kitchen progress and handover are separate from attendance and billing. Tiffin assignment/eligibility remains under review; delivery problems preserve the recorded debit.
 
 ## Next
 
-Review feature branches; finish Figma asset verification, then staff kitchen queue, attendance and handover.
+Review feature branches; finish Figma asset verification, then admin controls and unresolved service policies.
 
 Pending: meal timings, cancellation/delivery rules, preferences, password recovery, reminders, inventory/reports, webhook/refund/live payments and CI/deployment. Update this file after milestones.

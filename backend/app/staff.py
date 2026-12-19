@@ -1,0 +1,309 @@
+"""Staff kitchen progress, attendance and handover over existing paid records."""
+import hmac
+import secrets
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, select
+from sqlalchemy.orm import Mapped, Session, mapped_column
+
+from .accounts import Customer, Registration, allow_write, create_account, current_account, database_session, normalize_mobile
+from .database import Base
+from .food import RegularOrder, menu_for, menu_items, order_lines
+from .meals import CreditEntry, MealBooking, aware, now_ist
+from .subscriptions import Subscription, admin_account
+
+router = APIRouter(prefix="/api")
+Source = Literal["booking", "order"]
+KitchenStatus = Literal["preparing", "ready", "completed"]
+
+
+class KitchenTask(Base):
+    __tablename__ = "kitchen_tasks"
+    __table_args__ = (
+        CheckConstraint("(booking_id IS NULL) <> (order_id IS NULL)", name="ck_kitchen_task_source"),
+        CheckConstraint("status IN ('pending','preparing','ready','completed')", name="ck_kitchen_task_status"),
+        CheckConstraint("handover_status IS NULL OR handover_status IN ('picked_up','dispatched','delivered','problem')",
+                        name="ck_kitchen_handover_status"),
+        UniqueConstraint("booking_id", name="uq_kitchen_booking"),
+        UniqueConstraint("order_id", name="uq_kitchen_order"),
+        UniqueConstraint("pickup_code", name="uq_kitchen_pickup"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int | None] = mapped_column(ForeignKey("meal_bookings.id"))
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("regular_orders.id"))
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[int] = mapped_column(ForeignKey("customers.id"))
+    pickup_code: Mapped[str | None] = mapped_column(String(32))
+    handover_status: Mapped[str | None] = mapped_column(String(16))
+    handover_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    handover_by: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dispatched_by: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
+    problem_reason: Mapped[str | None] = mapped_column(String(300))
+
+
+class MealAttendance(Base):
+    __tablename__ = "meal_attendance"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("meal_bookings.id"), unique=True)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class KitchenUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: KitchenStatus
+
+
+class HandoverInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["pickup", "dispatch", "deliver", "problem"]
+    pickup_code: str = Field(default="", max_length=32)
+    reason: str = Field(default="", max_length=300)
+
+
+class AttendanceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    customer: str = Field(min_length=1, max_length=120)
+    booking_code: str = Field(pattern=r"(?i)^MN-[1-9][0-9]{0,9}$")
+    service_date: date
+
+
+def staff_account(account: Customer = Depends(current_account)):
+    if account.role != "staff":
+        raise HTTPException(403, "Staff access required.")
+    return account
+
+
+@router.get("/staff/profile")
+def staff_profile(account: Customer = Depends(staff_account)):
+    return {"staff": {"full_name": account.full_name}, "today": now_ist().date()}
+
+
+@router.get("/admin/staff")
+def staff_list(account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
+    rows = db.scalars(select(Customer).where(Customer.is_staff.is_(True)).order_by(Customer.full_name))
+    return {"admin": {"full_name": account.full_name},
+            "staff": [{"id": row.id, "full_name": row.full_name, "email": row.email, "mobile": row.mobile} for row in rows]}
+
+
+@router.post("/admin/staff", status_code=201, dependencies=[Depends(allow_write)])
+def provision_staff(data: Registration, account: Customer = Depends(admin_account),
+                    db: Session = Depends(database_session)):
+    row = create_account(data, db, is_staff=True)
+    return {"id": row.id, "full_name": row.full_name, "email": row.email, "mobile": row.mobile}
+
+
+def task_for(db, kind, record_id):
+    key = KitchenTask.booking_id if kind == "booking" else KitchenTask.order_id
+    return db.scalar(select(KitchenTask).where(key == record_id))
+
+
+def attendance_for(db, booking_id):
+    return db.scalar(select(MealAttendance).where(MealAttendance.booking_id == booking_id))
+
+
+def is_charged(db, booking, subscription, today):
+    if (booking.service_date != today or booking.skip_requested_at or booking.closed_at or
+            not subscription.confirmed_at or not subscription.starts_on <= today <= subscription.ends_on):
+        return False
+    entries = {row.delta: row for row in db.scalars(select(CreditEntry).where(CreditEntry.booking_id == booking.id))}
+    return -1 in entries and 1 not in entries
+
+
+def locked_source(db, kind, record_id):
+    """Use the same parent locks as the credit worker and payment confirmation."""
+    if kind == "booking":
+        booking = db.get(MealBooking, record_id)
+        if not booking:
+            raise HTTPException(404, "Meal booking not found.")
+        subscription = db.scalar(select(Subscription).where(Subscription.id == booking.subscription_id).with_for_update())
+        db.refresh(booking)
+        return booking, subscription
+    order = db.scalar(select(RegularOrder).where(RegularOrder.id == record_id).with_for_update())
+    if not order:
+        raise HTTPException(404, "Regular order not found.")
+    return order, None
+
+
+def eligible_source(db, kind, record, subscription, today):
+    if kind == "booking":
+        return is_charged(db, record, subscription, today)
+    return record.service_date == today and record.confirmed_at is not None
+
+
+def service_mode(kind, record):
+    return record.service_mode if kind == "booking" else record.fulfillment
+
+
+def record_task(db, kind, record_id, account):
+    task = task_for(db, kind, record_id)
+    if task is None:
+        task = KitchenTask(booking_id=record_id if kind == "booking" else None,
+                           order_id=record_id if kind == "order" else None, status="pending",
+                           updated_at=datetime.now(timezone.utc), updated_by=account.id)
+        db.add(task)
+        db.flush()
+    return task
+
+
+def task_state(task):
+    return {"kitchen_status": task.status if task else "pending",
+            "handover_status": task.handover_status if task else None,
+            "problem_reason": task.problem_reason if task else None}
+
+
+def customer_task_state(db, kind, record_id):
+    task = task_for(db, kind, record_id)
+    return {"kitchen_status": task.status if task else None,
+            "handover_status": task.handover_status if task else None,
+            "pickup_code": task.pickup_code if task and task.status == "ready" else None}
+
+
+def source_detail(db, kind, record, customer, lunch_items):
+    task = task_for(db, kind, record.id)
+    mode = service_mode(kind, record)
+    items = lunch_items if kind == "booking" else [
+        f"{line['quantity']} × {line['name']}" for line in order_lines(db, record)]
+    result = {"kind": kind, "id": record.id, "reference": f"{'MN' if kind == 'booking' else 'ORD'}-{record.id}",
+              "customer_name": customer.full_name, "service_mode": mode, "items": items,
+              "instructions": record.instructions if kind == "order" else "",
+              "delivery_address": record.delivery_address if kind == "booking" and mode == "tiffin" else None,
+              **task_state(task)}
+    if kind == "order":
+        result["total_rupees"] = record.total_rupees
+    return result
+
+
+@router.get("/staff/queue")
+def kitchen_queue(account: Customer = Depends(staff_account), db: Session = Depends(database_session)):
+    today = now_ist().date()
+    menu = menu_for(db, today)
+    lunch_items = [item["name"] for item in menu_items(db, menu) if item["available"] and item["subscription_lunch"]]
+    bookings = db.execute(select(MealBooking, Subscription, Customer)
+                          .select_from(MealBooking).join(Subscription).join(Customer, Customer.id == Subscription.customer_id)
+                          .where(MealBooking.service_date == today).order_by(MealBooking.id))
+    records = [source_detail(db, "booking", booking, customer, lunch_items)
+               for booking, subscription, customer in bookings if is_charged(db, booking, subscription, today)]
+    orders = db.execute(select(RegularOrder, Customer).join(Customer, Customer.id == RegularOrder.customer_id)
+                        .where(RegularOrder.service_date == today, RegularOrder.confirmed_at.is_not(None))
+                        .order_by(RegularOrder.id))
+    records.extend(source_detail(db, "order", order, customer, lunch_items) for order, customer in orders)
+    forecast = list(db.scalars(select(MealBooking).join(Subscription).where(
+        MealBooking.service_date == today + timedelta(days=1), MealBooking.skip_requested_at.is_(None),
+        MealBooking.closed_at.is_(None), Subscription.confirmed_at.is_not(None),
+        ~MealBooking.id.in_(select(CreditEntry.booking_id).where(CreditEntry.delta == 1)))))
+    return {"staff": {"full_name": account.full_name}, "today": today, "menu_available": bool(lunch_items),
+            "orders": records, "tomorrow_forecast": len(forecast)}
+
+
+@router.post("/staff/kitchen/{kind}/{record_id}", dependencies=[Depends(allow_write)])
+def update_kitchen(kind: Source, record_id: int, data: KitchenUpdate,
+                   account: Customer = Depends(staff_account), db: Session = Depends(database_session)):
+    record, subscription = locked_source(db, kind, record_id)
+    if not eligible_source(db, kind, record, subscription, now_ist().date()):
+        raise HTTPException(409, "A committed order for today is required.")
+    existing = task_for(db, kind, record_id)
+    status = existing.status if existing else "pending"
+    if status == data.status:
+        return task_state(existing)
+    transitions = {"pending": "preparing", "preparing": "ready", "ready": "completed"}
+    if transitions.get(status) != data.status:
+        raise HTTPException(409, "Follow Pending → Preparing → Ready → Completed.")
+    if data.status == "completed" and service_mode(kind, record) != "dine_in":
+        raise HTTPException(409, "Complete this order using the handover workflow.")
+    task = record_task(db, kind, record_id, account)
+    task.status = data.status
+    task.updated_at, task.updated_by = datetime.now(timezone.utc), account.id
+    if data.status == "ready" and service_mode(kind, record) == "takeaway":
+        task.pickup_code = "PK-" + secrets.token_hex(6).upper()
+    db.commit()
+    return task_state(task)
+
+
+@router.post("/staff/attendance/verify", dependencies=[Depends(allow_write)])
+def verify_attendance(data: AttendanceInput, account: Customer = Depends(staff_account),
+                      db: Session = Depends(database_session)):
+    booking_id = int(data.booking_code.split("-", 1)[1])
+    if booking_id > 2147483647:
+        return {"result": "not_found"}
+    booking = db.get(MealBooking, booking_id)
+    if not booking or booking.service_date != data.service_date:
+        return {"result": "not_found"}
+    booking, subscription = locked_source(db, "booking", booking_id)
+    customer = db.get(Customer, subscription.customer_id)
+    identity = data.customer.strip()
+    phone = normalize_mobile(identity)
+    if not (identity.casefold() == customer.full_name.casefold() or phone and phone == customer.mobile):
+        return {"result": "not_found"}
+    if booking.skip_requested_at:
+        return {"result": "cancelled"}
+    if not is_charged(db, booking, subscription, now_ist().date()) or booking.service_mode != "dine_in":
+        return {"result": "ineligible"}
+    existing = attendance_for(db, booking.id)
+    result = {"reference": f"MN-{booking.id}", "customer_name": customer.full_name,
+              "plan_name": subscription.plan_name, "service_date": booking.service_date}
+    if existing:
+        return dict(result, result="already_verified", verified_at=aware(existing.verified_at))
+    row = MealAttendance(booking_id=booking.id, staff_id=account.id, verified_at=datetime.now(timezone.utc))
+    db.add(row)
+    db.commit()
+    return dict(result, result="verified", verified_at=aware(row.verified_at))
+
+
+@router.post("/staff/handover/{kind}/{record_id}", dependencies=[Depends(allow_write)])
+def handover(kind: Source, record_id: int, data: HandoverInput,
+             account: Customer = Depends(staff_account), db: Session = Depends(database_session)):
+    record, subscription = locked_source(db, kind, record_id)
+    if not eligible_source(db, kind, record, subscription, now_ist().date()):
+        raise HTTPException(409, "A committed order for today is required.")
+    mode = service_mode(kind, record)
+    task = task_for(db, kind, record_id)
+    if not task or task.status not in ("ready", "completed"):
+        raise HTTPException(409, "Kitchen preparation must be ready first.")
+    now = datetime.now(timezone.utc)
+    if data.action == "pickup":
+        if mode != "takeaway" or not task.pickup_code:
+            raise HTTPException(409, "This meal is not a takeaway pickup.")
+        if not hmac.compare_digest(task.pickup_code.encode(), data.pickup_code.upper().encode()):
+            raise HTTPException(400, "Pickup code does not match.")
+        if task.handover_status == "picked_up":
+            return task_state(task)
+        if task.status != "ready" or task.handover_status:
+            raise HTTPException(409, "Pickup is unavailable.")
+        task.handover_status = "picked_up"
+        task.status = "completed"
+    else:
+        if mode != "tiffin":
+            raise HTTPException(409, "This meal has no tiffin delivery assignment.")
+        if data.action == "dispatch":
+            if task.handover_status == "dispatched":
+                return task_state(task)
+            if task.status != "ready" or task.handover_status:
+                raise HTTPException(409, "Only a packed tiffin can be dispatched.")
+            task.handover_status = "dispatched"
+            task.dispatched_at, task.dispatched_by = now, account.id
+        elif data.action == "deliver":
+            if task.handover_status == "delivered":
+                return task_state(task)
+            if task.handover_status != "dispatched":
+                raise HTTPException(409, "Dispatch the tiffin before confirming delivery.")
+            task.handover_status = "delivered"
+            task.status = "completed"
+        else:
+            if not data.reason:
+                raise HTTPException(422, "Record a reason for the delivery problem.")
+            if task.handover_status == "problem":
+                return task_state(task)
+            if task.status != "ready" or task.handover_status not in (None, "dispatched"):
+                raise HTTPException(409, "This delivery cannot be flagged.")
+            task.handover_status = "problem"
+            task.problem_reason = data.reason
+    task.handover_at, task.handover_by = now, account.id
+    task.updated_at, task.updated_by = now, account.id
+    db.commit()
+    return task_state(task)

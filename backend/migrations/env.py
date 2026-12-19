@@ -6,6 +6,7 @@ from app import accounts  # Register customer and session metadata for Alembic.
 from app import subscriptions
 from app import meals
 from app import food
+from app import staff
 
 if context.is_offline_mode():
     context.configure(url=DATABASE_URL, target_metadata=Base.metadata, literal_binds=True)

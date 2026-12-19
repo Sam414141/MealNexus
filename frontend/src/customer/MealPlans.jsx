@@ -4,7 +4,7 @@ import { CalendarCheck, CalendarClock, Check, Clock3, Info, Monitor } from 'luci
 import CustomerSidebar from './CustomerSidebar'
 import useMealPlans from './useMealPlans'
 import { formatDate, rupees, statusLabels } from './subscriptionUtils'
-import { api, authError } from '../api/client'
+import { api, authError, redirectForbidden } from '../api/client'
 import { payWithRazorpay } from './razorpayCheckout'
 import './subscriptions.css'
 
@@ -34,7 +34,7 @@ export default function MealPlans() {
       else setNotice('Payment window has closed. Any captured payment will be reconciled when you check again.')
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/admin/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setPaymentError(authError(err))
     } finally {
       setBusy(false)

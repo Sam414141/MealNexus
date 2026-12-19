@@ -12,6 +12,8 @@ import FoodMenu from './customer/FoodMenu'
 import MealHistory from './customer/MealHistory'
 import MealDetails from './customer/MealDetails'
 import { MenuAdmin, RegularOrdersAdmin } from './admin/FoodAdmin'
+import { KitchenQueue, AttendanceVerification, Handover } from './staff/StaffOperations'
+import StaffAccounts from './admin/StaffAccounts'
 
 export default function App() {
   return <Routes>
@@ -31,6 +33,10 @@ export default function App() {
     <Route path="/admin/scheduling" element={<SchedulingReview />} />
     <Route path="/admin/menu" element={<MenuAdmin />} />
     <Route path="/admin/orders" element={<RegularOrdersAdmin />} />
+    <Route path="/admin/staff" element={<StaffAccounts />} />
+    <Route path="/staff/kitchen" element={<KitchenQueue />} />
+    <Route path="/staff/attendance" element={<AttendanceVerification />} />
+    <Route path="/staff/handover" element={<Handover />} />
     <Route path="*" element={<main><h1>Page not found</h1><Link to="/signin">Go to sign in</Link></main>} />
   </Routes>
 }

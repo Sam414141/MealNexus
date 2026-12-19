@@ -18,7 +18,12 @@ router = APIRouter(prefix="/api")
 
 class MealBooking(Base):
     __tablename__ = "meal_bookings"
-    __table_args__ = (UniqueConstraint("subscription_id", "service_date", name="uq_meal_booking_day"),)
+    __table_args__ = (
+        UniqueConstraint("subscription_id", "service_date", name="uq_meal_booking_day"),
+        CheckConstraint("service_mode IN ('dine_in', 'takeaway', 'tiffin')", name="ck_meal_service_mode"),
+        CheckConstraint("(service_mode = 'tiffin' AND delivery_address IS NOT NULL AND length(delivery_address) > 0) OR "
+                        "(service_mode <> 'tiffin' AND delivery_address IS NULL)", name="ck_meal_delivery_address"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     subscription_id: Mapped[int] = mapped_column(ForeignKey("subscriptions.id"), index=True)
     service_date: Mapped[date] = mapped_column(index=True)
@@ -26,6 +31,8 @@ class MealBooking(Base):
     cutoff_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     skip_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    service_mode: Mapped[str] = mapped_column(String(16), default="dine_in", server_default="dine_in")
+    delivery_address: Mapped[str | None] = mapped_column(String(350))
 
 
 class CreditEntry(Base):
@@ -173,6 +180,7 @@ def scheduler_tick():
 
 
 def calendar_details(db, subscription, now):
+    from .staff import attendance_for, customer_task_state
     bookings = booking_entries(db, subscription.id)
     ledger = ledger_entries(db, subscription.id)
     remaining = subscription.credits + sum(sum(entries) for entries in ledger.values())
@@ -187,7 +195,12 @@ def calendar_details(db, subscription, now):
             "available" if requestable(subscription, day, cutoff, now) else "unavailable")
         if status == "available" and remaining <= 0:
             status, can_skip = "unavailable", False
+        attendance = attendance_for(db, booking.id) if booking else None
         days.append({"date": day, "status": status, "can_skip": can_skip,
+                     "booking_reference": f"MN-{booking.id}" if booking else None,
+                     "service_mode": booking.service_mode if booking else "dine_in",
+                     "attendance_verified_at": aware(attendance.verified_at) if attendance else None,
+                     **(customer_task_state(db, "booking", booking.id) if booking else {}),
                      "service_at": service, "cutoff_at": cutoff,
                      "skip_requested_at": aware(booking.skip_requested_at) if booking and booking.skip_requested_at else None,
                      "charged_at": aware(entries[-1].created_at) if -1 in entries else None,

@@ -39,6 +39,8 @@ For scheduling, open Meal Calendar after payment. The demo worker runs every 30 
 
 For regular food orders, admins add catalog items and publish a dated menu in Daily Menu Editor. Customers browse today's menu, order food and pay at the counter or via Razorpay Test Mode. Admins confirm counter receipts in Regular food orders. Meal History shows subscription and regular-order records.
 
+Admins create staff accounts from Manage Staff Accounts. Staff sign in using the existing session flow, advance committed kitchen orders, verify dine-in attendance with booking code and customer name/phone, and confirm ready takeaway pickups using the customer's pickup code. The tiffin workflow supports approved assignments; delivery eligibility is under review.
+
 ## Checks
 
 Run npm test and npm run build in frontend. In backend run the virtual environment's python -m pytest -q, pip check and alembic upgrade head --sql. From root run python scripts/check_governance.py.

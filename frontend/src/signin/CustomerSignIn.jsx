@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { api, authError, roleHome } from '../api/client'
 import utensils from './assets/utensils.svg'
 import './signin.css'
 
@@ -20,7 +20,7 @@ export default function CustomerSignIn() {
         identifier: fields.get('identifier'), password: fields.get('password'),
         remember: fields.has('remember'),
       })
-      navigate(data.role === 'admin' ? '/admin/dashboard' : '/customer/dashboard', { replace: true })
+      navigate(roleHome(data.role), { replace: true })
     } catch (error) {
       setNotice(authError(error))
     } finally {

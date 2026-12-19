@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowLeft, AlertTriangle } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { api, authError, redirectForbidden } from '../api/client'
 import useMealPlans from './useMealPlans'
 import { addDays, conflictingSubscription, formatDate, rupees } from './subscriptionUtils'
 import { payWithRazorpay } from './razorpayCheckout'
@@ -38,7 +38,7 @@ function CheckoutForm({ data, planKey, plan }) {
       }
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/admin/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
     } finally {
       setBusy(false)

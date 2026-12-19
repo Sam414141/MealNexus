@@ -29,6 +29,10 @@ for (const [path, heading] of [
   ['/admin/scheduling', 'Scheduling &amp; Credit Review'],
   ['/admin/menu', 'Menu &amp; Daily Menu Management'],
   ['/admin/orders', 'Regular food orders'],
+  ['/admin/staff', 'Staff Accounts'],
+  ['/staff/kitchen', 'Kitchen Preparation Queue'],
+  ['/staff/attendance', 'Meal Attendance Verification'],
+  ['/staff/handover', 'Takeaway &amp; Tiffin Handover'],
   ['/missing', 'Page not found'],
 ]) {
   test(`renders ${path}`, () => {

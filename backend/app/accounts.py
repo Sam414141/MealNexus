@@ -8,7 +8,7 @@ from time import monotonic
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import DateTime, ForeignKey, String, delete, or_, select
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -18,12 +18,18 @@ from .database import Base, engine
 
 class Customer(Base):
     __tablename__ = "customers"
+    __table_args__ = (CheckConstraint("NOT (is_admin AND is_staff)", name="ck_account_single_privileged_role"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     full_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(254), unique=True)
     mobile: Mapped[str | None] = mapped_column(String(13), unique=True)
     is_admin: Mapped[bool] = mapped_column(default=False, server_default="false")
+    is_staff: Mapped[bool] = mapped_column(default=False, server_default="false")
     password_hash: Mapped[str] = mapped_column(String(192))
+
+    @property
+    def role(self):
+        return "admin" if self.is_admin else "staff" if self.is_staff else "customer"
 
 
 class CustomerSession(Base):
@@ -96,20 +102,27 @@ def limit_attempts(request: Request):
         _attempts[key] = _attempts.get(key, 0) + 1
 
 
-@router.post("/auth/register", status_code=201, dependencies=[Depends(allow_write), Depends(limit_attempts)])
-def register(data: Registration, db: Session = Depends(database_session)):
+def create_account(data: Registration, db: Session, *, is_staff=False):
     name, email = data.full_name.strip(), data.email.strip().lower()
     mobile = normalize_mobile(data.mobile)
     if not name or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or not mobile:
         raise HTTPException(422, "Enter your full name, email address and a valid Indian mobile number.")
     salt = secrets.token_bytes(16)
     password_hash = salt.hex() + ":" + hash_password(data.password.get_secret_value(), salt)
-    db.add(Customer(full_name=name, email=email, mobile=mobile, password_hash=password_hash))
+    account = Customer(full_name=name, email=email, mobile=mobile, password_hash=password_hash,
+                       is_staff=is_staff)
+    db.add(account)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "An account already uses this email or mobile number.") from None
+    return account
+
+
+@router.post("/auth/register", status_code=201, dependencies=[Depends(allow_write), Depends(limit_attempts)])
+def register(data: Registration, db: Session = Depends(database_session)):
+    create_account(data, db)
     return {"created": True}
 
 
@@ -136,7 +149,7 @@ def signin(data: Login, request: Request, response: Response, db: Session = Depe
     response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/api",
                         secure=request.url.scheme == "https",
                         max_age=int(lifetime.total_seconds()) if data.remember else None)
-    return {"authenticated": True, "role": "admin" if customer.is_admin else "customer"}
+    return {"authenticated": True, "role": customer.role}
 
 
 def current_account(request: Request, response: Response, db: Session = Depends(database_session)):
@@ -149,6 +162,11 @@ def current_account(request: Request, response: Response, db: Session = Depends(
     return customer
 
 
+@router.get("/auth/session")
+def session_profile(account: Customer = Depends(current_account)):
+    return {"role": account.role}
+
+
 @router.get("/admin/dashboard")
 def admin_dashboard(account: Customer = Depends(current_account)):
     if not account.is_admin:
@@ -158,7 +176,7 @@ def admin_dashboard(account: Customer = Depends(current_account)):
 
 @router.get("/customer/dashboard")
 def dashboard(customer: Customer = Depends(current_account), db: Session = Depends(database_session)):
-    if customer.is_admin:
+    if customer.role != "customer":
         raise HTTPException(403, "Customer access required.")
     from .subscriptions import Subscription, describe, local_today
     from .meals import dashboard_meals, now_ist

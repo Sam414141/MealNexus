@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { CalendarDays, CreditCard, LayoutDashboard, ShoppingBag, Utensils } from 'lucide-react'
-import { api, authError } from '../api/client'
+import { api, authError, redirectForbidden } from '../api/client'
 import { formatDate, rupees } from '../customer/subscriptionUtils'
 import brand from '../customer/icons/brand.svg'
 import '../customer/subscriptions.css'
@@ -31,7 +31,7 @@ export default function CounterPayments() {
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/customer/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
     })
     return () => controller.abort()
@@ -50,7 +50,7 @@ export default function CounterPayments() {
       setNotice('Counter payment confirmed.')
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/customer/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
     } finally {
       setBusy(false)

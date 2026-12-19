@@ -364,6 +364,7 @@ def confirm_order(order_id: int, account: Customer = Depends(admin_account), db:
 
 @router.get("/customer/history")
 def history(account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
+    from .staff import attendance_for, customer_task_state
     now = now_ist()
     bookings = db.scalars(select(MealBooking).join(Subscription).where(Subscription.customer_id == account.id)
                           .order_by(MealBooking.service_date.desc(), MealBooking.id.desc()))
@@ -371,11 +372,15 @@ def history(account: Customer = Depends(customer_account), db: Session = Depends
     for booking in bookings:
         entries = {entry.delta: entry for entry in db.scalars(select(CreditEntry)
                    .where(CreditEntry.booking_id == booking.id))}
+        attendance = attendance_for(db, booking.id)
         ledger.append({"id": booking.id, "date": booking.service_date,
                        "status": day_status(booking, entries, now), "credit_delta": sum(entries),
                        "skip_requested_at": aware(booking.skip_requested_at) if booking.skip_requested_at else None,
-                       "corrected": 1 in entries})
+                       "corrected": 1 in entries, "service_mode": booking.service_mode,
+                       "attendance_verified_at": aware(attendance.verified_at) if attendance else None,
+                       **customer_task_state(db, "booking", booking.id)})
     orders = db.scalars(select(RegularOrder).where(RegularOrder.customer_id == account.id)
                         .order_by(RegularOrder.id.desc()))
     return {"customer": {"id": account.id, "full_name": account.full_name}, "today": now.date(),
-            "meals": ledger, "orders": [describe_order(db, row) for row in orders]}
+            "meals": ledger, "orders": [dict(describe_order(db, row), **customer_task_state(db, "order", row.id))
+                                       for row in orders]}

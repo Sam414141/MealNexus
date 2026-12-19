@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CalendarDays, CreditCard, LayoutDashboard, ShoppingBag, Utensils } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { api, authError, redirectForbidden } from '../api/client'
 import { addDays, formatDate, mealLabels } from '../customer/subscriptionUtils'
 import brand from '../customer/icons/brand.svg'
 import '../customer/customer.css'
@@ -26,7 +26,7 @@ export default function SchedulingReview() {
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/customer/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
     })
     return () => controller.abort()
@@ -54,7 +54,7 @@ export default function SchedulingReview() {
       setRevision(value => value + 1)
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/customer/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
       setRevision(value => value + 1)
     } finally {

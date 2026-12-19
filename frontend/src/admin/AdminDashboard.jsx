@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { api, authError, redirectForbidden } from '../api/client'
 
 export default function AdminDashboard() {
   const [name, setName] = useState('')
@@ -13,7 +13,7 @@ export default function AdminDashboard() {
       .catch(err => {
         if (controller.signal.aborted) return
         if (err.response?.status === 401) navigate('/signin', { replace: true })
-        else if (err.response?.status === 403) navigate('/customer/dashboard', { replace: true })
+        else if (err.response?.status === 403) redirectForbidden(navigate)
         else setError(authError(err))
       })
     return () => controller.abort()
@@ -31,7 +31,8 @@ export default function AdminDashboard() {
     <h1>Admin dashboard</h1>
     {name ? <><p>Signed in as {name}</p><Link to="/admin/payments">Manage counter payments</Link>
       <Link to="/admin/scheduling">Scheduling &amp; Credit Review</Link><Link to="/admin/menu">Daily Menu Editor</Link>
-      <Link to="/admin/orders">Regular food orders</Link><button className="signin-submit" onClick={signOut}>Sign out</button></>
+      <Link to="/admin/orders">Regular food orders</Link><Link to="/admin/staff">Manage staff accounts</Link>
+      <button className="signin-submit" onClick={signOut}>Sign out</button></>
       : !error && <p role="status">Checking your session…</p>}
     {error && <p role="alert">{error}</p>}
   </section></main>
