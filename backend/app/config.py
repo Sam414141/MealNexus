@@ -22,3 +22,12 @@ CORS_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
+
+# Optional password recovery transport. Credentials stay in the ignored .env.
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_SECURITY = os.getenv("SMTP_SECURITY", "starttls")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "465" if SMTP_SECURITY == "ssl" else "587"))
+SMTP_FROM = os.getenv("SMTP_FROM", "")
+SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+PASSWORD_RESET_ORIGIN = os.getenv("PASSWORD_RESET_ORIGIN", "http://localhost:5173")

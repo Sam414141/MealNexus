@@ -1,0 +1,142 @@
+import hashlib
+import hmac
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app import accounts, razorpay_gateway as gateway
+from app.accounts import Customer
+from app.food import RegularOrder
+from app.main import app
+from app.meals import CreditEntry, make_booking
+from app.subscriptions import Subscription, local_today
+from test_customer_accounts import db_engine
+
+
+def test_menu_orders_and_isolation(db_engine, monkeypatch):
+    monkeypatch.setattr(accounts, "_attempts", {})
+    monkeypatch.setattr(gateway, "RAZORPAY_KEY_ID", "rzp_test_fixture")
+    monkeypatch.setattr(gateway, "RAZORPAY_KEY_SECRET", "fixture-secret")
+    provider_order = {"id": "order_foodfixture", "amount": 7000, "currency": "INR", "status": "created"}
+    payment = {"id": "pay_foodfixture", "order_id": "order_foodfixture", "amount": 7000,
+               "currency": "INR", "amount_refunded": 0, "status": "captured", "captured": True}
+
+    def provider(path, payload=None):
+        if path == "orders":
+            assert payload["currency"] == "INR" and payload["amount"] == 7000
+            return provider_order
+        if path == "payments/pay_foodfixture":
+            return payment
+        raise AssertionError("Unexpected gateway request")
+
+    monkeypatch.setattr(gateway, "request", provider)
+    headers = {"X-MealNexus-Client": "web"}
+    today = local_today()
+    with TestClient(app, headers=headers) as buyer, TestClient(app, headers=headers) as other, TestClient(app, headers=headers) as admin:
+        for index, client in enumerate((buyer, other, admin)):
+            email = f"food-{index}@example.test"
+            assert client.post("/api/auth/register", json={
+                "full_name": f"Food Fixture {index}", "email": email, "mobile": f"987654321{index}",
+                "password": "food-fixture-password",
+            }).status_code == 201
+            assert client.post("/api/auth/signin", json={
+                "identifier": email, "password": "food-fixture-password",
+            }).status_code == 200
+        with Session(db_engine) as db:
+            db.execute(update(Customer).where(Customer.email == "food-2@example.test").values(is_admin=True))
+            db.commit()
+
+        assert not buyer.get("/api/customer/menu").json()["published"]
+        assert buyer.get("/api/admin/menu").status_code == 403
+        assert admin.get("/api/customer/menu").status_code == 403
+        dish = {"name": "Paneer Masala Fixture", "description": "Fixture", "category": "Curry",
+                "price_rupees": 70, "subscription_lunch": False}
+        assert buyer.post("/api/admin/menu/items", json=dish).status_code == 403
+        assert admin.post("/api/admin/menu/items", json=dict(dish, price_rupees=-1)).status_code == 422
+        first = admin.post("/api/admin/menu/items", json=dish).json()["id"]
+        second = admin.post("/api/admin/menu/items", json=dict(dish, name="Thali Fixture", price_rupees=95,
+                            category="Thali", subscription_lunch=True)).json()["id"]
+        assert not buyer.get("/api/customer/menu").json()["items"]
+        publication = {"service_date": today.isoformat(), "item_ids": [first, second],
+                       "unavailable_ids": [second]}
+        assert admin.post("/api/admin/menu/publish", json=dict(publication,
+                          service_date=(today - timedelta(days=1)).isoformat())).status_code == 422
+        assert admin.post("/api/admin/menu/publish", json=publication).status_code == 200
+        menu = buyer.get("/api/customer/menu").json()
+        assert menu["published"]
+        assert {item["id"]: item["available"] for item in menu["items"]} == {first: True, second: False}
+
+        body = {"request_id": str(uuid4()), "service_date": today.isoformat(),
+                "lines": [{"food_item_id": first, "quantity": 2}], "expected_total_rupees": 140,
+                "fulfillment": "takeaway", "instructions": "Fixture", "payment_method": "counter"}
+        assert buyer.post("/api/customer/orders", json=dict(body, expected_total_rupees=1)).status_code == 409
+        assert buyer.post("/api/customer/orders", json=dict(body, lines=[
+            {"food_item_id": second, "quantity": 1}], expected_total_rupees=95)).status_code == 409
+        assert buyer.post("/api/customer/orders", json=dict(body, fulfillment="delivery")).status_code == 422
+        response = buyer.post("/api/customer/orders", json=body)
+        assert response.status_code == 201
+        order = response.json()
+        assert order["total_rupees"] == 140 and order["payment_status"] == "pending"
+        assert buyer.post("/api/customer/orders", json=body).json()["id"] == order["id"]
+        assert buyer.post("/api/customer/orders", json=dict(body, instructions="changed")).status_code == 409
+        assert other.get("/api/customer/history").json()["orders"] == []
+        assert other.post(f"/api/customer/orders/{order['id']}/resume-payment").status_code == 404
+        confirm_url = f"/api/admin/food-orders/{order['id']}/confirm"
+        assert buyer.post(confirm_url).status_code == 403
+        assert admin.post(confirm_url).json()["payment_status"] == "paid"
+        assert admin.post(confirm_url).json()["payment_status"] == "paid"
+
+        # Edit catalog without republishing, then publish; the paid receipt retains its price.
+        assert admin.post(f"/api/admin/menu/items/{first}", json=dict(dish, price_rupees=80)).status_code == 200
+        assert buyer.get("/api/customer/menu").json()["items"][0]["price_rupees"] == 70
+        online = dict(body, request_id=str(uuid4()), lines=[{"food_item_id": first, "quantity": 1}],
+                      expected_total_rupees=70, payment_method="razorpay")
+        online_order = buyer.post("/api/customer/orders", json=online).json()
+        assert online_order["checkout"]["order_id"] == "order_foodfixture"
+        assert "checkout" not in buyer.post("/api/customer/orders", json=online).json()
+        assert admin.post(f"/api/admin/food-orders/{online_order['id']}/confirm").status_code == 409
+        verify_url = f"/api/customer/orders/{online_order['id']}/verify-payment"
+        proof = {"razorpay_order_id": "order_foodfixture", "razorpay_payment_id": "pay_foodfixture",
+                 "razorpay_signature": "0" * 64}
+        assert buyer.post(verify_url, json=proof).status_code == 400
+        proof["razorpay_signature"] = hmac.new(b"fixture-secret", b"order_foodfixture|pay_foodfixture",
+                                                hashlib.sha256).hexdigest()
+        assert other.post(verify_url, json=proof).status_code == 404
+        assert buyer.post(verify_url, json=proof).json()["payment_status"] == "paid"
+        assert buyer.post(verify_url, json=proof).json()["payment_status"] == "paid"
+        assert admin.post("/api/admin/menu/publish", json=publication).status_code == 200
+        assert buyer.get("/api/customer/menu").json()["items"][0]["price_rupees"] == 80
+        saved = buyer.get("/api/customer/history").json()["orders"]
+        assert {item["total_rupees"] for item in saved} == {70, 140}
+        assert all(item["payment_status"] == "paid" for item in saved)
+        assert len(admin.get("/api/admin/food-orders").json()["orders"]) == 2
+        with Session(db_engine) as db:
+            assert db.scalar(select(func.count()).select_from(RegularOrder)) == 2
+            assert db.scalar(select(func.count()).select_from(CreditEntry)) == 0
+            customer_id = db.scalar(select(Customer.id).where(Customer.email == "food-0@example.test"))
+            admin_id = db.scalar(select(Customer.id).where(Customer.email == "food-2@example.test"))
+            ended = today - timedelta(days=1)
+            old = Subscription(customer_id=customer_id, plan_name="Expired Fixture", price_rupees=100,
+                               credits=1, starts_on=ended, ends_on=ended,
+                               confirmed_at=datetime.now(timezone.utc) - timedelta(days=2))
+            db.add(old)
+            db.flush()
+            booking = make_booking(old.id, ended)
+            booking.skip_requested_at = booking.cutoff_at - timedelta(minutes=1)
+            db.add(booking)
+            db.flush()
+            db.add_all([
+                CreditEntry(booking_id=booking.id, delta=-1, created_at=booking.cutoff_at + timedelta(minutes=1)),
+                CreditEntry(booking_id=booking.id, delta=1, created_at=booking.cutoff_at + timedelta(minutes=2),
+                            admin_id=admin_id, reason="Private correction fixture"),
+            ])
+            db.commit()
+        response = buyer.get("/api/customer/history")
+        assert response.json()["meals"][0]["date"] == ended.isoformat()
+        assert response.json()["meals"][0]["credit_delta"] == 0
+        assert response.json()["meals"][0]["corrected"]
+        assert "Private correction fixture" not in response.text
+        assert other.get("/api/customer/history").json()["meals"] == []

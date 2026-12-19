@@ -1,0 +1,144 @@
+import { useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Info, Search, ShoppingBag, Utensils } from 'lucide-react'
+import { api } from '../api/client'
+import usePortalData from '../api/usePortalData'
+import { formatDate, rupees } from './subscriptionUtils'
+import { payWithRazorpay } from './razorpayCheckout'
+import CustomerSidebar from './CustomerSidebar'
+import './customer.css'
+import './subscriptions.css'
+import './food.css'
+
+export function FoodCard({ item, children, daily = false }) {
+  return <article className="food-card">
+    <div className={'food-visual ' + (item.subscription_lunch ? 'food-visual-thali' : '')}><Utensils aria-hidden="true" size={32} /></div>
+    <div className="food-card-body">
+      <div className="food-card-meta"><small>{daily && item.subscription_lunch ? 'Subscription lunch' : item.category}</small>
+        <span className={'payment-status ' + (item.available ? 'active' : 'closed')}>{item.available ? 'Available' : 'Unavailable'}</span></div>
+      <h2>{item.name}</h2><p>{item.description}</p>
+    </div>
+    <div className="food-card-bottom">
+      <b>{daily && item.subscription_lunch ? '1 credit · ' + rupees(item.price_rupees) + ' regular' : rupees(item.price_rupees)}</b>
+      {children}
+    </div>
+  </article>
+}
+
+export default function FoodMenu({ ordering = false }) {
+  const navigate = useNavigate()
+  const { data, error, setError, handleError, refresh } = usePortalData('/customer/menu')
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('All items')
+  const [cart, setCart] = useState({})
+  const [method, setMethod] = useState('counter')
+  const [fulfillment, setFulfillment] = useState('dine_in')
+  const [instructions, setInstructions] = useState('')
+  const [busy, setBusy] = useState(false)
+  const requestId = useRef(null)
+  const title = ordering ? 'Regular Food Order & Cart' : "Today's Daily Menu"
+  const items = data?.items || []
+  const categories = ['All items', ...new Set(items.map(item => item.category))]
+  const visible = items.filter(item => (category === 'All items' || item.category === category) &&
+    (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
+  const sides = ordering ? [] : visible.filter(item => item.category === 'Breads & Sides')
+  const cardItems = ordering ? visible : visible.filter(item => item.category !== 'Breads & Sides')
+  const byId = new Map(items.map(item => [item.id, item]))
+  const cartItems = Object.entries(cart).map(([id, quantity]) => ({ item: byId.get(Number(id)), quantity, id: Number(id) }))
+  const validCart = cartItems.length > 0 && cartItems.every(({ item }) => item?.available)
+  const total = cartItems.reduce((sum, { item, quantity }) => sum + (item?.price_rupees || 0) * quantity, 0)
+
+  function changeQuantity(id, amount) {
+    requestId.current = null
+    setCart(previous => {
+      const next = { ...previous }
+      const quantity = Math.max(0, Math.min(20, (next[id] || 0) + amount))
+      if (quantity) next[id] = quantity
+      else delete next[id]
+      return next
+    })
+  }
+
+  async function place(event) {
+    event.preventDefault()
+    if (!validCart || busy) return
+    setBusy(true)
+    setError('')
+    if (!requestId.current) requestId.current = crypto.randomUUID()
+    try {
+      const { data: order } = await api.post('/customer/orders', {
+        request_id: requestId.current, service_date: data.today,
+        lines: cartItems.map(({ id, quantity }) => ({ food_item_id: id, quantity })),
+        expected_total_rupees: total, fulfillment, instructions, payment_method: method,
+      }, { timeout: 30000 })
+      let notice = order.payment_status === 'paid' ? 'Order payment confirmed.' : 'Order submitted. Complete payment from your history.'
+      if (order.checkout) {
+        try {
+          const verified = await payWithRazorpay(order, 'orders')
+          notice = verified ? 'Test payment confirmed.' : 'Checkout closed. Resume from your order history.'
+        } catch {
+          notice = 'Payment needs verification. Check your order history before paying again.'
+        }
+      }
+      navigate('/customer/history', { state: { notice } })
+    } catch (err) {
+      handleError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!data) return <main className="portal-loading"><h1>{title}</h1><p role="status">{error || 'Loading menu…'}</p>
+    {error && <button onClick={refresh}>Try again</button>}</main>
+
+  function changeField(setter, value) {
+    requestId.current = null
+    setter(value)
+  }
+
+  return <div className="portal subscription-portal"><CustomerSidebar customer={data.customer} />
+    <main className="portal-main food-portal">
+      <header className="portal-heading"><div><h1>{title}</h1>
+        <p>{ordering ? 'Order extra dishes or standalone meals, separately payable from subscription credits.' :
+          formatDate(data.today) + ' · Lunch menu'}</p></div>
+        {!ordering && <div className="food-heading-actions"><span>{data.published ? 'Menu published' : 'Menu not published'}</span>
+          <Link className="action-primary" to="/customer/orders"><ShoppingBag size={16} />Order extra items</Link></div>}</header>
+      {data.subscription_lunch && <div className="food-notice"><Info size={18} />
+        <p>Your scheduled subscription lunch is covered by one meal credit. Regular orders are paid separately.</p></div>}
+      {!data.published ? <section><h2>Today's menu is not published</h2><p>Check again after the mess publishes today's menu.</p>
+        <button onClick={refresh}>Refresh</button></section> : <>
+        <div className="food-filters"><label className="food-search"><Search size={18} /><input aria-label="Search dishes" placeholder="Search dishes..." value={query} onChange={e => setQuery(e.target.value)} /></label>
+          <div className="food-categories">{categories.map(value => <button type="button" key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}</button>)}</div></div>
+        <div className={ordering ? 'food-order-layout' : ''}>
+          <div className={'food-grid ' + (ordering ? 'order-grid' : '')}>
+            {cardItems.map(item => <FoodCard item={item} key={item.id} daily={!ordering}>
+              {ordering && <button className="action-primary" type="button" disabled={!item.available || busy || (cart[item.id] || 0) >= 20}
+                onClick={() => changeQuantity(item.id, 1)}>Add to cart</button>}
+            </FoodCard>)}
+            {!visible.length && <p>No matching dishes.</p>}
+          </div>
+          {ordering && <section className="food-cart"><h2>Your cart</h2><p>Regular order</p>
+            {cartItems.length ? <ul>{cartItems.map(({ id, item, quantity }) => <li key={id}>
+              <div><b>{item?.name || 'Unavailable dish'}</b><small>{item ? rupees(item.price_rupees) : 'Unavailable'} × {quantity}</small></div>
+              <div className="cart-quantity"><button type="button" aria-label={'Remove one ' + (item?.name || 'dish')} disabled={busy} onClick={() => changeQuantity(id, -1)}>−</button>
+                <span>{quantity}</span><button type="button" aria-label={'Add one ' + (item?.name || 'dish')} disabled={busy || !item?.available || quantity >= 20} onClick={() => changeQuantity(id, 1)}>+</button></div>
+            </li>)}</ul> : <p>Your cart is empty.</p>}
+            <form onSubmit={place}>
+              <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeField(setInstructions, e.target.value)} placeholder="Optional" /></label>
+              <label>Fulfillment method<select value={fulfillment} disabled={busy} onChange={e => changeField(setFulfillment, e.target.value)}>
+                <option value="dine_in">Dine-in at mess hall</option><option value="takeaway">Takeaway at counter</option></select></label>
+              <label>Payment method<select value={method} disabled={busy} onChange={e => changeField(setMethod, e.target.value)}>
+                <option value="counter">Pay at mess counter</option><option value="razorpay" disabled={!data.razorpay_available}>Razorpay Test Mode</option></select></label>
+              <div className="food-total"><b>Total payable</b><strong>{rupees(total)}</strong></div>
+              <button className="action-primary" disabled={busy || !validCart || (method === 'razorpay' && !data.razorpay_available)}>{busy ? 'Processing…' : 'Place regular order'}</button>
+              {error && <p role="alert" className="checkout-error">{error} <button type="button" disabled={busy} onClick={refresh}>Refresh menu</button></p>}
+            </form>
+          </section>}
+        </div>
+        {sides.length > 0 && <section><h2>Included &amp; Add-on Items</h2>
+          <div className="food-side-grid">{sides.map(item => <div key={item.id}><b>{item.name}</b>
+            <span>{rupees(item.price_rupees)}</span>{!item.available && <small>Unavailable today</small>}</div>)}</div></section>}
+      </>}
+    </main>
+  </div>
+}

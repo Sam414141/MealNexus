@@ -15,7 +15,23 @@
 - Chunk 3: calendar, single/range skips, rolling bookings, cutoff worker, credit ledger, dashboard balance and restricted admin credit review. Migration 0005 applied locally with approval. Branch feature/meal-calendar.
 - Chunk 3 checks: 20 automated tests, build, PostgreSQL cutoff/concurrency and credit review checks, customer/admin browser flows and phone/tablet/desktop layouts passed using disposable data. Dependency audit and governance checks passed.
 - Local demo scheduler and database health verified. Real-time cutoff test in disposable PostgreSQL passed (one debit, no duplicate, skip preserved).
-- Pre-push: Gitleaks history/index, local credential checks, npm audit and Trivy npm lockfile clean. Python pip check passed (Trivy did not scan Python manifests). Native Semgrep did not complete on Windows after two attempts. Independent review of both local rules found no issues.
+- Chunk 3 pre-push: Gitleaks history/index, local credential checks, npm audit and Trivy npm lockfile clean. Python pip check passed (Trivy did not scan Python manifests). Native Semgrep did not complete on Windows; independent local rule checks were clean.
+- Chunk 4: daily menu catalog/publishing, cart, separate counter/Razorpay Test Mode food orders, meal details and customer order/credit history. Migration 0006 applied locally with approval. Branch feature/menu-orders.
+- Chunk 4 checks: 27 automated tests and build passed; isolated PostgreSQL migration, menu publication, cart, counter confirmation, history and credit isolation verified. Figma food image export remains pending.
+- Chunk 4 pre-push: Gitleaks, credential checks, npm audit and Trivy npm lockfile clean. Native Semgrep again did not complete; independent review of both local rules found no issues.
+- Local preview uses API port 8002 through the ignored frontend environment override; database health 200.
+- Chunk 5: staff role and admin provisioning, committed kitchen queue, manual attendance, code-verified pickup and assigned tiffin dispatch/delivery/problem recording. Migration 0007 applied locally with approval. Branch feature/staff-operations.
+- Chunk 5 checks: 32 automated tests, build, isolated PostgreSQL migration/concurrent attendance checks and responsive staff browser workflows passed.
+- Local staff login verified; credentials stored in ignored local ENV. Legacy API port 8000 retired; current port 8002 has database health 200.
+- Chunk 5 pre-push: Gitleaks history/index, local credential check, npm audit and Trivy npm lockfile clean. Native Semgrep did not complete on Windows; independent local rule checks found no issues.
+
+- Chunk 6: admin overview, user and staff access controls, editable plans, subscription balances, saved timing proposals, combined transactions, ingredient stock ledger and monthly reports with CSV export. Migration 0008 applied locally with approval, branch feature/admin-controls.
+- Chunk 6 checks: 41 automated tests, build, dependency checks, isolated PostgreSQL upgrade/downgrade/concurrent stock edits, and desktop/tablet/phone preview passed. Local API port 8002 database health and all seven authenticated admin endpoints returned 200.
+- Chunk 6 pre-push: 41 tests and build passed. Gitleaks, credential checks, npm audit, Trivy npm lockfile and Python OSV advisory checks clean (local pip upgraded to 26.3.1). Native Semgrep timed out; independent checks of both local rules and all 14 admin route guards passed.
+- Chunk 7: customer profile/address, password change with session revocation, SMTP-ready customer recovery, in-app reminders and transaction/meal notifications with read state, and CI workflow. Migration 0009 applied locally with approval after isolated PostgreSQL tests. Branch feature/final-integration.
+- Chunk 7 checks: 51 automated tests (including PostgreSQL upgrades/downgrades, connected customer/admin/staff flows and concurrent one-time recovery), frontend build, npm audit and responsive profile/notification workflows passed. Local API health, admin and staff sign-in verified after migration; scheduler enabled. CI runs on feature branches; live SMTP delivery remains unconfigured.
+- Chunk 7 pre-push: 51 tests, build, governance, Gitleaks history/index, local credential checks, npm audit, Trivy npm lockfile and Python OSV checks passed. Native Semgrep timed out; independent checks of both local rules and the seven new endpoint guards passed. First GitHub CI backend job passed; frontend SSR tests corrected for Node 22 module resolution.
+- Main integration (PR #2): Chunks 1–3 are already in main; Chunks 4–7 approved for merge by the owner with an explicit teammate-review waiver. Final 51 tests, build, PR CI, Gitleaks, credential checks, npm audit, Python OSV and Trivy npm scan passed. Windows Semgrep timed out; both independent rule checks passed. Local migration 0009 and API/database health 200 verified.
 
 ## Key rules
 
@@ -23,10 +39,14 @@
 - Confirm payment before activation. Reject overlaps. Upcoming plans start on the selected date. Keep regular paid orders separate.
 - Demo lunch at 13:00 IST, skips through four-hour cutoff, rolling seven-day bookings and planned skips within validity. Charge once after cutoff. Eligible skips preserve credits without extending validity. Restore only a proven erroneous debit with a private admin reason. Attendance never charges again.
 - Worker starts prospectively and settles existing due bookings on restart. Unrecorded past meals receive no automatic debit.
-- Customer sees own data. Admin provisioning is separate.
+- Customer sees own data. Admin provisioning is separate. Administrators can deactivate customers/staff and revoke sessions; admin accounts are protected. Plan edits apply to new purchases only.
+- Regular food orders use published prices and immutable receipt lines, with independent payment confirmation. Subscription service preferences, delivery and order timing policies remain provisional.
+- Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. Kitchen progress and handover are separate from attendance and billing. Tiffin assignment/eligibility remains under review; delivery problems preserve the recorded debit.
+
+- Stock edits record quantities, thresholds, reasons and administrators; automatic ingredient deductions await recipe rules. Report revenue counts confirmed receipts only. Timing proposals are saved for review without activating them.
+
+- Customer recovery uses expiring hashed, single-use email tokens. Password changes revoke sessions. Alerts derive from confirmed transactions/ledger and the scheduler. Address format validation does not determine delivery eligibility.
 
 ## Next
 
-Review and merge Chunk 1/2. Verify Chunk 3 visuals against Figma (export quota reached), then staff/menu/orders and admin controls.
-
-Pending: meal timings, cancellation/delivery rules, preferences, password recovery, reminders, inventory/reports, webhook/refund/live payments and CI/deployment. Update this file after milestones.
+Before deployment: user acceptance testing, configured SMTP/email delivery, production infrastructure, HTTPS and verified backups. User approved retaining demo rules until meal timing, delivery eligibility, cancellation/refunds and recipe stock policies are finalized. Live payments/webhooks remain pending.

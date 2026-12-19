@@ -1,11 +1,11 @@
 import { NavLink } from 'react-router-dom'
-import { CalendarDays, Monitor } from 'lucide-react'
+import { CalendarDays, History, Monitor, ShoppingBag, Utensils } from 'lucide-react'
 import brand from './icons/brand.svg'
 import overview from './icons/dashboard.svg'
 import activity from './icons/activity.svg'
 import profile from './icons/profile.svg'
 
-export default function CustomerSidebar({ customer, dashboard = false }) {
+export default function CustomerSidebar({ customer, unread = 0 }) {
   return (
     <aside className="portal-sidebar">
       <div className="portal-brand">
@@ -16,10 +16,12 @@ export default function CustomerSidebar({ customer, dashboard = false }) {
         <NavLink to="/customer/dashboard"><img src={overview} alt="" />Dashboard</NavLink>
         <NavLink to="/customer/plans"><Monitor size={20} aria-hidden="true" />Meal Plans</NavLink>
         <NavLink to="/customer/calendar"><CalendarDays size={20} aria-hidden="true" />Meal Calendar</NavLink>
-        {dashboard && <>
-          <a href="#activity"><img src={activity} alt="" />Recent activity</a>
-          <a href="#account"><img src={profile} alt="" />My account</a>
-        </>}
+        <NavLink to="/customer/menu"><Utensils size={20} aria-hidden="true" />Daily Menu</NavLink>
+        <NavLink to="/customer/orders"><ShoppingBag size={20} aria-hidden="true" />Order Food</NavLink>
+        <NavLink to="/customer/history"><History size={20} aria-hidden="true" />Meal History</NavLink>
+        <NavLink to="/customer/notifications"><img src={activity} alt="" />Notifications
+          {unread > 0 && <span className="unread-badge" aria-label={unread + ' unread notifications'}>{unread}</span>}</NavLink>
+        <NavLink to="/customer/profile"><img src={profile} alt="" />Profile</NavLink>
       </nav>
       <div className="portal-identity">{customer.full_name}<small>Kothrud Mess</small></div>
     </aside>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { api, authError, redirectForbidden } from '../api/client'
 import CustomerSidebar from './CustomerSidebar'
+import { NoticeList } from './Notifications'
 import { formatDate, rupees, statusLabels } from './subscriptionUtils'
 import credits from './icons/credits.svg'
 import duration from './icons/duration.svg'
@@ -23,6 +24,8 @@ export default function Dashboard() {
   const [today, setToday] = useState('')
   const [nextMeal, setNextMeal] = useState(null)
   const [activity, setActivity] = useState([])
+  const [notifications, setNotifications] = useState([])
+  const [unread, setUnread] = useState(0)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [signingOut, setSigningOut] = useState(false)
@@ -37,11 +40,13 @@ export default function Dashboard() {
         setToday(data.today)
         setNextMeal(data.next_meal)
         setActivity(data.meal_activity || [])
+        setNotifications(data.notifications || [])
+        setUnread(data.unread_notifications || 0)
       }
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/admin/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
     })
     return () => controller.abort()
@@ -76,7 +81,7 @@ export default function Dashboard() {
   ]
   const otherSubscriptions = [...upcoming, ...pending]
   return <div className="portal">
-    <CustomerSidebar customer={customer} dashboard />
+    <CustomerSidebar customer={customer} unread={unread} />
     <main className="portal-main" id="overview">
       <div className="portal-heading"><div><h1>Welcome back, {customer.full_name}</h1>
         <p>Customer ID #MN-C{customer.id} · Annapurna Mess, Kothrud</p></div>
@@ -104,13 +109,15 @@ export default function Dashboard() {
           new Date(nextMeal.service_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) + ' IST' : 'You have no scheduled lunches.'}</p>
           <p><Link to={plan || nextPlan ? '/customer/calendar' : '/customer/plans'}>{plan || nextPlan ? 'Open meal calendar' : 'Browse meal plans'}</Link></p></section>
         <section id="account"><h2>My account</h2><p>{customer.full_name}</p>
+          <p><Link to="/customer/profile">Manage profile</Link></p>
           <button onClick={signOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
           {error && <p role="alert">{error}</p>}</section>
       </div>
       <section id="activity"><h2>Recent Activity &amp; Notifications</h2>
-        {activity.length ? <ul className="subscription-list">{activity.map(day => <li key={day.date}>
+        {notifications.length ? <NoticeList items={notifications} /> : activity.length ? <ul className="subscription-list">{activity.map(day => <li key={day.date}>
           <b>{formatDate(day.date)}</b><span>{day.status === 'charged' ? '1 credit used' : day.status === 'reversed' ? 'Credit restored' : 'Lunch skipped'}</span>
         </li>)}</ul> : <p>No meal activity yet.</p>}
+        <p><Link to="/customer/notifications">View all notifications</Link></p>
       </section>
     </main>
   </div>

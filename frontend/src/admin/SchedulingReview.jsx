@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
-import { CalendarDays, CreditCard, LayoutDashboard } from 'lucide-react'
-import { NavLink, useNavigate } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { useNavigate } from 'react-router-dom'
+import { api, authError, redirectForbidden } from '../api/client'
 import { addDays, formatDate, mealLabels } from '../customer/subscriptionUtils'
-import brand from '../customer/icons/brand.svg'
+import AdminSidebar from './AdminSidebar'
 import '../customer/customer.css'
 import '../customer/subscriptions.css'
 import '../customer/calendar.css'
@@ -26,20 +25,11 @@ export default function SchedulingReview() {
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/customer/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
     })
     return () => controller.abort()
   }, [navigate, revision])
-
-  async function signOut() {
-    try {
-      await api.post('/auth/signout')
-      navigate('/signin', { replace: true })
-    } catch (err) {
-      setError(authError(err))
-    }
-  }
 
   async function restore(event) {
     event.preventDefault()
@@ -54,7 +44,7 @@ export default function SchedulingReview() {
       setRevision(value => value + 1)
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/customer/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
       setRevision(value => value + 1)
     } finally {
@@ -75,16 +65,7 @@ export default function SchedulingReview() {
     filter === 'skipped' ? plannedSkips : data.bookings
 
   return <div className="portal subscription-portal">
-    <aside className="portal-sidebar">
-      <div className="portal-brand"><span><img src={brand} width="20" height="20" alt="" /></span>
-        <div>MealNexus<small>Admin Console</small></div></div>
-      <nav aria-label="Administrator navigation">
-        <NavLink to="/admin/dashboard"><LayoutDashboard size={20} />Overview</NavLink>
-        <NavLink to="/admin/scheduling"><CalendarDays size={20} />Scheduling &amp; Credit Review</NavLink>
-        <NavLink to="/admin/payments"><CreditCard size={20} />Payments &amp; Reports</NavLink>
-      </nav>
-      <div className="portal-identity payment-identity">{data.admin.full_name}<button onClick={signOut}>Sign out</button></div>
-    </aside>
+    <AdminSidebar admin={data.admin} />
     <main className="portal-main credit-review">
       <div><h1>Scheduling &amp; Credit Review</h1><p>Review rolling lunch schedules, planned skips and credit deductions.</p></div>
       <div className="portal-stats">

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Info, Utensils } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { api, authError, redirectForbidden } from '../api/client'
 import CustomerSidebar from './CustomerSidebar'
 import { addDays, formatDate, mealLabels } from './subscriptionUtils'
 import './customer.css'
@@ -56,7 +56,7 @@ export default function MealCalendar() {
     }).catch(err => {
       if (controller.signal.aborted) return
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/admin/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
     })
     return () => controller.abort()
@@ -90,7 +90,7 @@ export default function MealCalendar() {
       setRevision(value => value + 1)
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
-      else if (err.response?.status === 403) navigate('/admin/dashboard', { replace: true })
+      else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
       setRevision(value => value + 1)
     } finally {
@@ -170,6 +170,7 @@ export default function MealCalendar() {
               <dl><dt>Meal</dt><dd>Lunch</dd><dt>Service time</dt><dd>{timeLabel(chosen.service_at)}</dd>
                 <dt>Skip cutoff</dt><dd>{timeLabel(chosen.cutoff_at)}</dd>
                 <dt>Credits used</dt><dd>{chosen.status === 'charged' ? '1' : '0'}</dd></dl>
+              <Link className="action-outline" to={'/customer/calendar/' + plan.id + '/' + chosen.date}>Meal details</Link>
               <form onSubmit={submitSkip}>
                 <h2>Plan a skip</h2><p>Skip the selected lunch or a range of dates.</p>
                 <label htmlFor="skip-end">Skip through (inclusive)</label>

@@ -15,6 +15,12 @@ from app.main import app
 def db_engine():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
+    from app.subscriptions import MealPlan, PLANS
+    with Session(engine) as db:
+        db.add_all([MealPlan(key=key, **terms) for key, terms in PLANS.items()])
+        from app.admin import TimingProposal
+        db.add(TimingProposal(id=1))
+        db.commit()
     def testing_session():
         with Session(engine) as db:
             yield db

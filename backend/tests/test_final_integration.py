@@ -1,0 +1,203 @@
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app import accounts, admin, food, meals, notifications, self_service, staff, subscriptions
+from app.accounts import COOKIE, Customer, CustomerSession, token_digest
+from app.main import app
+from app.self_service import PasswordReset
+from test_customer_accounts import db_engine
+
+HEADERS = {"X-MealNexus-Client": "web"}
+PASSWORD = "synthetic-test-password"
+
+
+def register(client, index):
+    data = {"full_name": f"Fixture User {index}", "email": f"fixture-{index}@example.test",
+            "mobile": f"987654321{index}", "password": PASSWORD}
+    assert client.post("/api/auth/register", json=data).status_code == 201
+    assert client.post("/api/auth/signin", json={"identifier": data["email"], "password": PASSWORD}).status_code == 200
+    return data
+
+
+def test_profile_and_password_recovery(db_engine, monkeypatch):
+    monkeypatch.setattr(accounts, "_attempts", {})
+    monkeypatch.setattr(accounts, "_window_end", 0.0)
+    captured = []
+    with TestClient(app, headers=HEADERS) as customer, TestClient(app, headers=HEADERS) as other:
+        first = register(customer, 0)
+        second = register(other, 1)
+        profile = customer.get("/api/customer/profile").json()["customer"]
+        assert profile["delivery_address"] is None
+        assert "password_hash" not in profile
+        edited = {"full_name": "Updated Fixture", "email": first["email"], "mobile": first["mobile"],
+                  "delivery_address": "Synthetic Address", "delivery_locality": "Fixture Locality",
+                  "delivery_pincode": "411038", "current_password": PASSWORD}
+        assert customer.post("/api/customer/profile", json=dict(edited, delivery_pincode="123")).status_code == 422
+        assert customer.post("/api/customer/profile", json=dict(edited, current_password="bad")).status_code == 400
+        assert customer.post("/api/customer/profile", json=dict(edited, email=second["email"])).status_code == 409
+        assert customer.post("/api/customer/profile", json=dict(edited, id=profile["id"])).status_code == 422
+        assert customer.post("/api/customer/profile", json=edited, headers={"Origin":"https://untrusted.invalid"}).status_code == 403
+        response = customer.post("/api/customer/profile", json=edited)
+        assert response.status_code == 200 and response.json()["customer"]["delivery_pincode"] == "411038"
+        assert other.get("/api/customer/profile").json()["customer"]["full_name"] == second["full_name"]
+        previous = customer.cookies.get(COOKIE)
+        new_password = "  new-fixture-password  "
+        assert customer.post("/api/auth/password", json={"current_password": PASSWORD,
+                             "new_password": new_password}).status_code == 200
+        assert customer.get("/api/auth/session", headers={"Cookie":f"{COOKIE}={previous}"}).status_code == 401
+        assert customer.post("/api/auth/signin", json={"identifier": first["email"], "password": new_password}).status_code == 200
+        previous = customer.cookies.get(COOKIE)
+
+        monkeypatch.setattr(self_service, "recovery_available", lambda: False)
+        assert customer.post("/api/auth/forgot-password", json={"identifier":first["email"]}).status_code == 503
+        monkeypatch.setattr(self_service, "recovery_available", lambda: True)
+        monkeypatch.setattr(self_service, "deliver_reset", lambda email, token: captured.append((email, token)))
+        unknown = customer.post("/api/auth/forgot-password", json={"identifier":"missing@example.test"})
+        known = customer.post("/api/auth/forgot-password", json={"identifier":first["email"]})
+        assert unknown.status_code == known.status_code == 200 and unknown.json() == known.json()
+        assert len(captured) == 1 and captured[0][0] == first["email"]
+        token = captured[0][1]
+        assert token not in known.text
+        with Session(db_engine) as db:
+            row = db.get(PasswordReset, token_digest(token))
+            assert row and db.get(PasswordReset, token) is None
+        assert customer.post("/api/auth/forgot-password", json={"identifier":first["email"]}).status_code == 200
+        assert len(captured) == 1
+        reset = {"token":token, "new_password":"recovered-fixture-password"}
+        assert customer.post("/api/auth/reset-password", json=reset).status_code == 200
+        assert customer.post("/api/auth/reset-password", json=reset).status_code == 400
+        assert customer.get("/api/auth/session", headers={"Cookie":f"{COOKIE}={previous}"}).status_code == 401
+        assert customer.post("/api/auth/signin", json={"identifier":first["email"],"password":reset["new_password"]}).status_code == 200
+
+        assert customer.post("/api/auth/forgot-password", json={"identifier":first["email"]}).status_code == 200
+        expired = captured[-1][1]
+        with Session(db_engine) as db:
+            row = db.get(PasswordReset, token_digest(expired))
+            row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+            db.commit()
+        assert customer.post("/api/auth/reset-password", json=dict(reset, token=expired)).status_code == 400
+
+
+def test_connected_system_workflow(db_engine, monkeypatch):
+    """One paid customer journey through the admin, kitchen, notification, and reporting APIs."""
+    monkeypatch.setattr(accounts, "_attempts", {})
+    monkeypatch.setattr(accounts, "_window_end", 0.0)
+    today = subscriptions.local_today()
+    service_day = today + timedelta(days=1)
+    monkeypatch.setattr(meals, "MEAL_SERVICE_TIME", "13:00")
+    monkeypatch.setattr(meals, "engine", db_engine)
+    cutoff = meals.service_times(service_day)[1]
+    clock = [cutoff - timedelta(minutes=40)]
+    for module in (meals, staff, food, notifications):
+        monkeypatch.setattr(module, "now_ist", lambda: clock[0])
+    with TestClient(app, headers=HEADERS) as buyer, TestClient(app, headers=HEADERS) as manager, \
+         TestClient(app, headers=HEADERS) as worker, TestClient(app, headers=HEADERS) as outsider:
+        buyer_data = register(buyer, 0)
+        admin_data = register(manager, 1)
+        register(outsider, 3)
+        with Session(db_engine) as db:
+            db.execute(update(Customer).where(Customer.email == admin_data["email"]).values(is_admin=True))
+            db.commit()
+        worker_data = {"full_name":"Staff Fixture", "email":"worker@example.test", "mobile":"9876543212", "password":PASSWORD}
+        assert manager.post("/api/admin/staff", json=worker_data).status_code == 201
+        assert worker.post("/api/auth/signin", json={"identifier":worker_data["email"],"password":PASSWORD}).json()["role"] == "staff"
+        assert worker.get("/api/customer/profile").status_code == 403
+        assert buyer.get("/api/admin/overview").status_code == 403
+        assert outsider.get("/api/customer/notifications").json()["notifications"] == []
+
+        plan = buyer.get("/api/customer/plans").json()["plans"]["starter"]
+        order = buyer.post("/api/customer/subscriptions", json={"plan":"starter","starts_on":str(service_day),
+                           "expected_version":plan["version"]})
+        assert order.status_code == 201
+        sub_id = order.json()["id"]
+        assert manager.post(f"/api/admin/counter-payments/{sub_id}/confirm").status_code == 200
+        for module in (subscriptions, food, admin):
+            monkeypatch.setattr(module, "local_today", lambda: service_day)
+        # The committed subscription is materialized prospectively before its cutoff.
+        meals.scheduler_tick()
+        assert buyer.get("/api/customer/dashboard").json()["subscription"]["remaining_credits"] == 15
+        first = buyer.get("/api/customer/notifications").json()
+        assert any(item["kind"] == "reminder" for item in first["notifications"])
+        assert buyer.post("/api/customer/notifications/read",json={"through_id":first["through_id"]}).status_code == 200
+        assert buyer.get("/api/customer/notifications").json()["unread"] == 0
+        skip_day = service_day+timedelta(days=1)
+        assert buyer.post(f"/api/customer/calendar/{sub_id}/skip",json={"starts_on":str(skip_day),"ends_on":str(skip_day)}).json()["skipped"] == 1
+        clock[0] = cutoff+timedelta(seconds=1)
+        meals.scheduler_tick()
+        meals.scheduler_tick()
+        dashboard = buyer.get("/api/customer/dashboard").json()
+        assert dashboard["subscription"]["remaining_credits"] == 14
+        item=manager.post("/api/admin/menu/items",json={"name":"Fixture Thali","description":"Synthetic dish","category":"Thali",
+                           "price_rupees":100,"subscription_lunch":True}).json()
+        assert manager.post("/api/admin/menu/publish",json={"service_date":str(service_day),"item_ids":[item["id"]]}).status_code == 200
+        assert buyer.get("/api/customer/menu").json()["published"]
+        regular = buyer.post("/api/customer/orders", json={"request_id":str(uuid4()),"service_date":str(service_day),
+                             "lines":[{"food_item_id":item["id"],"quantity":1}],"expected_total_rupees":100,
+                             "fulfillment":"takeaway","payment_method":"counter"})
+        assert regular.status_code == 201
+        regular_id = regular.json()["id"]
+        assert len(worker.get("/api/staff/queue").json()["orders"]) == 1
+        assert manager.post(f"/api/admin/food-orders/{regular_id}/confirm").status_code == 200
+        queue = worker.get("/api/staff/queue").json()["orders"]
+        assert len(queue) == 2
+        booking = next(row for row in queue if row["kind"] == "booking")
+        for status in ("preparing","ready"):
+            assert worker.post(f"/api/staff/kitchen/booking/{booking['id']}",json={"status":status}).status_code == 200
+            assert worker.post(f"/api/staff/kitchen/order/{regular_id}",json={"status":status}).status_code == 200
+        attendance={"customer":buyer_data["full_name"],"booking_code":booking["reference"],"service_date":str(service_day)}
+        assert worker.post("/api/staff/attendance/verify",json=attendance).json()["result"] == "verified"
+        assert worker.post("/api/staff/attendance/verify",json=attendance).json()["result"] == "already_verified"
+        assert worker.post(f"/api/staff/kitchen/booking/{booking['id']}",json={"status":"completed"}).status_code == 200
+        history=buyer.get("/api/customer/history").json()
+        pickup=next(row for row in history["orders"] if row["id"] == regular_id)["pickup_code"]
+        assert worker.post(f"/api/staff/handover/order/{regular_id}",json={"action":"pickup","pickup_code":pickup}).status_code == 200
+        assert buyer.get("/api/customer/dashboard").json()["subscription"]["remaining_credits"] == 14
+        inbox=buyer.get("/api/customer/notifications").json()
+        assert inbox["unread"] > 0
+        assert {"reminder","skip","plan","credit","order"} <= {row["kind"] for row in inbox["notifications"]}
+        assert len(inbox["notifications"]) == len({row["id"] for row in inbox["notifications"]})
+        assert len(buyer.get("/api/customer/notifications").json()["notifications"]) == len(inbox["notifications"])
+        assert outsider.get("/api/customer/notifications").json()["notifications"] == []
+        assert outsider.post("/api/customer/notifications/read",json={"through_id":inbox["through_id"]}).status_code == 200
+        assert buyer.get("/api/customer/notifications").json()["unread"] == inbox["unread"]
+        assert manager.get("/api/admin/reports",params={"month":str(today)}).json()["total_revenue"] == 1450
+        report=manager.get("/api/admin/reports",params={"month":str(service_day)}).json()
+        assert report["charged"] == report["attended"] == 1
+        assert manager.get("/api/admin/overview").json()["pending_kitchen"] == 0
+
+
+def test_notification_thresholds(db_engine, monkeypatch):
+    monkeypatch.setattr(accounts, "_attempts", {})
+    today = subscriptions.local_today()
+    clock = [datetime.combine(today, datetime.min.time(), meals.IST)]
+    monkeypatch.setattr(notifications, "now_ist", lambda: clock[0])
+    with TestClient(app, headers=HEADERS) as customer:
+        data = register(customer, 0)
+        with Session(db_engine) as db:
+            account = db.scalar(select(Customer).where(Customer.email == data["email"]))
+            sub = subscriptions.Subscription(customer_id=account.id, plan_name="Fixture Plan", price_rupees=100,
+                                             credits=3, starts_on=today, ends_on=today+timedelta(days=5),
+                                             confirmed_at=(clock[0]-timedelta(days=1)).astimezone(timezone.utc))
+            db.add(sub)
+            db.commit()
+            sub_id=sub.id
+        first = customer.get("/api/customer/notifications").json()
+        assert any("3 lunch credits remaining" in row["message"] for row in first["notifications"])
+        assert sum(row["title"] == "Plan expiry reminder" for row in first["notifications"]) == 1
+        clock[0] += timedelta(days=5)
+        for index in range(3):
+            with Session(db_engine) as db:
+                booking = meals.make_booking(sub_id, today + timedelta(days=index))
+                db.add(booking)
+                db.flush()
+                db.add(meals.CreditEntry(booking_id=booking.id, delta=-1, created_at=clock[0].astimezone(timezone.utc)))
+                db.commit()
+            latest=customer.get("/api/customer/notifications").json()
+        assert any("1 lunch credits remaining" in row["message"] for row in latest["notifications"])
+        assert any(row["title"]=="Meal credits exhausted" for row in latest["notifications"])
+        assert sum(row["title"]=="Plan expiry reminder" for row in latest["notifications"]) == 2
+        assert customer.get("/api/customer/notifications").json() == latest

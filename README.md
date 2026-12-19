@@ -37,8 +37,20 @@ Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. 
 
 For scheduling, open Meal Calendar after payment. The demo worker runs every 30 seconds, lunch is 13:00 IST (configurable via MEAL_SERVICE_TIME), and the skip cutoff is four hours earlier. Admins can review recorded deductions under Scheduling & Credit Review. Keep the worker running to materialize and charge scheduled lunches.
 
+For regular food orders, admins add catalog items and publish a dated menu in Daily Menu Editor. Customers browse today's menu, order food and pay at the counter or via Razorpay Test Mode. Admins confirm counter receipts in Regular food orders. Meal History shows subscription and regular-order records.
+
+Admins create staff accounts from Users & Staff. Staff sign in using the existing session flow, advance committed kitchen orders, verify dine-in attendance with booking code and customer name/phone, and confirm ready takeaway pickups using the customer's pickup code. The tiffin workflow supports approved assignments; delivery eligibility is under review.
+
+Admin Overview shows operational totals and low-stock alerts. Users & Staff manages customer/staff access, Plans & Subscriptions edits the plan catalog, Service Timings saves proposals, and Payments & Reports includes transactions, ingredient stock and CSV monthly reports.
+
+Customers can edit their profile/address, view and mark in-app notifications, and change their password. Staff/admin can change their password from their workspace. Customer email recovery requires SMTP settings in the private backend .env (see .env.example). Live email delivery needs configuration; reset tests use synthetic captured messages.
+
+On the existing local preview, the ignored frontend override points to API port 8002. Use that port for Uvicorn on this machine.
+
 ## Checks
 
 Run npm test and npm run build in frontend. In backend run the virtual environment's python -m pytest -q, pip check and alembic upgrade head --sql. From root run python scripts/check_governance.py.
+
+The CI workflow runs frontend checks and backend tests on a disposable PostgreSQL service. To run the PostgreSQL tests locally, set MEALNEXUS_TEST_DATABASE_URL to the local development/test PostgreSQL connection string within your private terminal environment; tests create and remove uniquely named schemas. Run from backend.
 
 Use feature branches and reviewed pull requests.

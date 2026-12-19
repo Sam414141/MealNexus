@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, authError } from '../api/client'
+import { api, authError, redirectForbidden } from '../api/client'
 
 export default function useMealPlans() {
   const navigate = useNavigate()
@@ -17,7 +17,7 @@ export default function useMealPlans() {
       .catch(err => {
         if (controller.signal.aborted) return
         if (err.response?.status === 401) navigate('/signin', { replace: true })
-        else if (err.response?.status === 403) navigate('/admin/dashboard', { replace: true })
+        else if (err.response?.status === 403) redirectForbidden(navigate)
         else setError(authError(err))
       })
     return () => controller.abort()
