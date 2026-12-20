@@ -43,7 +43,7 @@ Admins create staff accounts from Users & Staff. Staff sign in using the existin
 
 Admin Overview shows operational totals and low-stock alerts. Users & Staff manages customer/staff access, Plans & Subscriptions edits the plan catalog, Service Timings saves proposals, and Payments & Reports includes transactions, ingredient stock and CSV monthly reports.
 
-Customers can edit their profile/address, view and mark in-app notifications, and change their password. Staff/admin can change their password from their workspace. Customer email recovery requires SMTP settings in the private backend .env (see .env.example). Live email delivery needs configuration; reset tests use synthetic captured messages.
+Customers can edit their profile/address, view and mark in-app notifications, and change their password. Staff/admin can change their password from their workspace. Customer email recovery and optional verified-address email alerts require SMTP settings in the private backend/.env.smtp-local (see .env.example). Configure a verified Brevo sender, SMTP login and SMTP key using smtp-relay.brevo.com, port 465, SSL. Set EMAIL_NOTIFICATIONS_ENABLED=1 and PASSWORD_RESET_ORIGIN to the frontend origin (HTTPS in production). Customers verify their address and opt in from Profile. Queued alerts retry temporary SMTP failures; a crash after SMTP accepts an email can cause repeated delivery. Recovery and delivery tests use synthetic mail.
 
 On the existing local preview, the ignored frontend override points to API port 8002. Use that port for Uvicorn on this machine.
 

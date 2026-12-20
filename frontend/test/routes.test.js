@@ -27,6 +27,7 @@ for (const [path, heading] of [
   ['/register', 'Create account'],
   ['/forgot-password', 'Forgot password'],
   ['/reset-password', 'Reset password'],
+  ['/verify-email', 'Verify email'],
   ['/customer/profile', 'Profile'],
   ['/account/security', 'Account security'],
   ['/customer/notifications', 'Notifications'],
@@ -62,6 +63,12 @@ for (const [path, heading] of [
       assert.match(html, /Sign in to your account/)
       assert.match(html, /type="password"/)
       assert.match(html, /href="\/register"/)
+    }
+    if (path === '/forgot-password') {
+      assert.match(html, /Email Address/)
+      assert.match(html, /type="email"/)
+      assert.match(html, /name="identifier"/)
+      assert.doesNotMatch(html, /Email or Mobile Number/)
     }
   })
 }

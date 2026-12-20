@@ -3,12 +3,21 @@
   --paper: #f8f8f0;
   --ink: #20372d;
   --border: #cdd8cc;
+  --fork-cursor: url('./assets/fork-cursor.svg') 7 7;
   font-family: "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--paper);
+  cursor: var(--fork-cursor), auto;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
+a[href], button, select, summary, input[type='checkbox'], input[type='radio'] {
+  cursor: var(--fork-cursor), pointer;
+}
+input:not([type]), input:is([type='text'], [type='email'], [type='password'], [type='search'], [type='tel'], [type='url'], [type='number']), textarea, [contenteditable='true'] {
+  cursor: text;
+}
+button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; }
 header, nav, .brand { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 header { justify-content: space-between; padding: 1.2rem 6vw; border-bottom: 1px solid var(--border); }
 a { color: var(--green); text-underline-offset: .3em; }

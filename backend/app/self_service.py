@@ -4,19 +4,16 @@ import logging
 import re
 import secrets
 import smtplib
-import ssl
 from datetime import datetime, timedelta, timezone
-from email.message import EmailMessage
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, model_validator
-from sqlalchemy import DateTime, ForeignKey, String, delete, or_, select
+from sqlalchemy import DateTime, ForeignKey, String, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from . import config
+from . import mail_transport
 from .accounts import (COOKIE, Customer, CustomerSession, allow_write, current_account,
                        database_session, hash_password, limit_attempts, normalize_mobile, token_digest)
 from .database import Base
@@ -65,7 +62,7 @@ class PasswordChange(Input):
 
 
 class ResetRequest(Input):
-    identifier: Trimmed = Field(min_length=1, max_length=254)
+    identifier: Trimmed = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=254)
 
 
 class ResetComplete(Input):
@@ -74,9 +71,10 @@ class ResetComplete(Input):
 
 
 def profile_dict(row):
+    from .email_notifications import preferences
     return {"id": row.id, "full_name": row.full_name, "email": row.email, "mobile": row.mobile,
             "delivery_address": row.delivery_address, "delivery_locality": row.delivery_locality,
-            "delivery_pincode": row.delivery_pincode}
+            "delivery_pincode": row.delivery_pincode, **preferences(row)}
 
 
 def locked_account(db, account_id):
@@ -101,6 +99,8 @@ def change_password(db, row, new_password):
     salt = secrets.token_bytes(16)
     row.password_hash = salt.hex() + ":" + hash_password(new_password.get_secret_value(), salt)
     invalidate_resets(db, row.id)
+    from .email_notifications import invalidate_verification_tokens
+    invalidate_verification_tokens(db, row.id)
     db.execute(delete(CustomerSession).where(CustomerSession.customer_id == row.id))
     db.commit()
 
@@ -121,6 +121,8 @@ def save_profile(data: ProfileInput, account: Customer = Depends(customer_accoun
     email = data.email.lower()
     if row.email != email:
         invalidate_resets(db, row.id)
+        from .email_notifications import revoke_email_preferences
+        revoke_email_preferences(db, row, reset_verification=True)
     row.full_name, row.email, row.mobile = data.full_name, email, mobile
     row.delivery_address = data.delivery_address or None
     row.delivery_locality = data.delivery_locality or None
@@ -147,32 +149,14 @@ def update_password(data: PasswordChange, request: Request, response: Response,
 
 
 def recovery_available():
-    origin = urlsplit(config.PASSWORD_RESET_ORIGIN)
-    safe_origin = origin.scheme == "https" or (origin.scheme == "http" and origin.hostname in ("localhost", "127.0.0.1"))
-    return bool(config.SMTP_HOST and config.SMTP_FROM and safe_origin and origin.hostname and
-                not origin.username and not origin.password and origin.path in ("", "/") and
-                not origin.query and not origin.fragment and config.SMTP_SECURITY in ("ssl", "starttls"))
+    return mail_transport.available()
 
 
 def deliver_reset(email, token):
-    message = EmailMessage()
-    message["From"] = config.SMTP_FROM
-    message["To"] = email
-    message["Subject"] = "MealNexus password recovery"
-    url = config.PASSWORD_RESET_ORIGIN.rstrip("/") + "/reset-password#token=" + token
-    message.set_content("Reset your MealNexus password within 20 minutes.\n" + url +
+    url = mail_transport.link("/reset-password#token=" + token)
+    mail_transport.send(email, "MealNexus password recovery",
+                        "Reset your MealNexus password within 20 minutes.\n" + url +
                         "\nIf you did not request this, you can ignore this message.")
-    context = ssl.create_default_context()
-    if config.SMTP_SECURITY == "ssl":
-        connection = smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=8, context=context)
-    else:
-        connection = smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=8)
-    with connection as smtp:
-        if config.SMTP_SECURITY == "starttls":
-            smtp.starttls(context=context)
-        if config.SMTP_USERNAME:
-            smtp.login(config.SMTP_USERNAME, config.SMTP_PASSWORD)
-        smtp.send_message(message, to_addrs=[email])
 
 
 def deliver_safely(email, token):
@@ -189,9 +173,7 @@ def forgot_password(data: ResetRequest, background_tasks: BackgroundTasks, db: S
     # A uniform response avoids disclosing which customer accounts exist.
     result = {"accepted": True}
     identifier = data.identifier.lower()
-    phone = normalize_mobile(identifier)
-    lookup = or_(Customer.email == identifier, Customer.mobile == phone) if phone else Customer.email == identifier
-    row = db.scalar(select(Customer).where(lookup, Customer.is_active.is_(True),
+    row = db.scalar(select(Customer).where(Customer.email == identifier, Customer.is_active.is_(True),
                                          Customer.is_staff.is_(False), Customer.is_admin.is_(False)).with_for_update())
     if row is None:
         return result
@@ -222,5 +204,7 @@ def reset_password(data: ResetComplete, db: Session = Depends(database_session))
     if (not request or not row.is_active or row.role != "customer" or row.email != request.email or
             aware(request.expires_at) <= datetime.now(timezone.utc)):
         raise HTTPException(400, "This reset link is invalid or expired.")
+    if row.email_verified_at is None:
+        row.email_verified_at = datetime.now(timezone.utc)
     change_password(db, row, data.new_password)
     return {"changed": True}

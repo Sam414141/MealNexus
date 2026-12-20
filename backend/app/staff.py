@@ -253,6 +253,9 @@ def verify_attendance(data: AttendanceInput, account: Customer = Depends(staff_a
         return dict(result, result="already_verified", verified_at=aware(existing.verified_at))
     row = MealAttendance(booking_id=booking.id, staff_id=account.id, verified_at=datetime.now(timezone.utc))
     db.add(row)
+    db.flush()
+    from .notifications import attendance_notice
+    attendance_notice(db, subscription, booking, row)
     db.commit()
     return dict(result, result="verified", verified_at=aware(row.verified_at))
 

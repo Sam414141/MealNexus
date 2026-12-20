@@ -321,6 +321,8 @@ def verify_order(order_id: int, data: VerifyPayment, account: Customer = Depends
         row.razorpay_payment_id = gateway.captured_payment(
             row.razorpay_order_id, data.razorpay_payment_id, row.total_rupees * 100)
         row.confirmed_at = datetime.now(timezone.utc)
+        from .notifications import regular_payment_notice
+        regular_payment_notice(db, row)
         db.commit()
     return describe_order(db, row)
 
@@ -334,6 +336,8 @@ def resume_order(order_id: int, account: Customer = Depends(customer_account),
         if payment_id:
             row.razorpay_payment_id = payment_id
             row.confirmed_at = datetime.now(timezone.utc)
+            from .notifications import regular_payment_notice
+            regular_payment_notice(db, row)
             db.commit()
     return checkout_result(db, row, allow_checkout=row.service_date == local_today())
 
@@ -358,6 +362,8 @@ def confirm_order(order_id: int, account: Customer = Depends(admin_account), db:
             raise HTTPException(409, "This order's service date has passed.")
         row.confirmed_at = datetime.now(timezone.utc)
         row.confirmed_by = account.id
+        from .notifications import regular_payment_notice
+        regular_payment_notice(db, row)
         db.commit()
     return describe_order(db, row)
 
