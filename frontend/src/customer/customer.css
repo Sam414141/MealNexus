@@ -26,7 +26,7 @@
 .portal article strong { display:block; font:400 36px/1.2 Alata,sans-serif; margin-top:14px; }
 .portal article:nth-child(3) strong { font-size:16px; overflow-wrap:anywhere; }
 .portal-columns { display:grid; grid-template-columns:2fr 1fr; gap:16px; }
-.portal button { border:1px solid #c0c9c2; background:white; color:#04442f; padding:8px 16px; border-radius:8px; margin-top:16px; font:inherit; cursor:pointer; }
+.portal button { border:1px solid #c0c9c2; background:white; color:#04442f; padding:8px 16px; border-radius:8px; margin-top:16px; font:inherit; cursor:var(--fork-cursor),pointer; }
 @media(max-width:900px) {
   .portal { grid-template-columns:1fr; align-content:start; }
   .portal-sidebar { border:0; border-bottom:1px solid #c0c9c2; gap:10px; }
