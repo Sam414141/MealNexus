@@ -34,6 +34,7 @@
 - Main integration (PR #2): Chunks 1–3 are already in main; Chunks 4–7 approved for merge by the owner with an explicit teammate-review waiver. Final 51 tests, build, PR CI, Gitleaks, credential checks, npm audit, Python OSV and Trivy npm scan passed. Windows Semgrep timed out; both independent rule checks passed. Local migration 0009 and API/database health 200 verified.
 - Email readiness (feature/email-notifications): Brevo SMTP, verified opt-in email alerts, durable delivery queue and retries. Migration 0010 applied locally with approval; API/database health 200. 56 automated tests, build, dependency checks and responsive email settings passed. Brevo accepted both approved verification/payment test emails using disposable data, verification and opt-in passed, and the queue prevented duplicate delivery. Local API restarted with SMTP enabled; recipient inbox confirmation pending.
 - Shared green fork cursor across sign-in, customer, admin and staff pages; native typing, busy and disabled cursors remain available. All 30 frontend route tests, build, audit and responsive browser cursor checks passed.
+- Password recovery accepts registered email addresses only and shows a completed request state with retry instead of a permanently disabled button. Nine related backend tests, 30 frontend route tests, build and responsive browser checks passed.
 
 ## Key rules
 

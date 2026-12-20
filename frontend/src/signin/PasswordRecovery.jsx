@@ -30,7 +30,7 @@ export default function PasswordRecovery({ reset = false }) {
       } else {
         await api.post('/auth/forgot-password', { identifier: fields.get('identifier') })
         setSent(true)
-        setNotice('If your account is eligible, a reset link will be sent to its registered email address.')
+        setNotice('Reset link requested. If your email belongs to an eligible customer account, check your inbox and spam folder.')
       }
     } catch (err) { setNotice(authError(err)) } finally { setBusy(false) }
   }
@@ -40,18 +40,19 @@ export default function PasswordRecovery({ reset = false }) {
     <section className="signin-card">
       <h2>{reset ? 'Choose a new password' : 'Recover your customer account'}</h2>
       {!reset && <p>Staff and administrators can contact the mess administrator for account recovery.</p>}
-      {reset && !token ? <p>This link is missing its recovery token. <Link to="/forgot-password">Request a new link</Link>.</p> :
-        <form onSubmit={submit}>
-          {!reset ? <div className="signin-field"><label htmlFor="recovery-identifier">Email or Mobile Number</label>
-            <input id="recovery-identifier" name="identifier" required maxLength={254} autoComplete="username" /></div> : <>
+      {reset && !token ? <p>This link is missing its recovery token. <Link to="/forgot-password">Request a new link</Link>.</p> : !sent &&
+        <form onSubmit={submit} aria-busy={busy}>
+          {!reset ? <div className="signin-field"><label htmlFor="recovery-identifier">Email Address</label>
+            <input id="recovery-identifier" name="identifier" type="email" required maxLength={254} autoComplete="email" /></div> : <>
               <div className="signin-field"><label htmlFor="recovery-password">New password</label>
                 <input id="recovery-password" name="password" type="password" required minLength={8} maxLength={128} autoComplete="new-password" /></div>
               <div className="signin-field"><label htmlFor="recovery-confirm">Confirm new password</label>
                 <input id="recovery-confirm" name="confirm" type="password" required minLength={8} maxLength={128} autoComplete="new-password" /></div>
             </>}
-          <button className="signin-submit" disabled={busy || sent}>{busy ? 'Working…' : reset ? 'Reset password' : 'Send reset link'}</button>
+          <button className="signin-submit" disabled={busy}>{busy ? 'Working…' : reset ? 'Reset password' : 'Send reset link'}</button>
         </form>}
       <p role="status">{notice}</p>
+      {sent && <button type="button" className="signin-submit" onClick={() => { setSent(false); setNotice('') }}>Request another link</button>}
       <Link to="/signin">Back to sign in</Link>
     </section>
   </div></main>

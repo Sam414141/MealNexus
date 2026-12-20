@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, model_validator
-from sqlalchemy import DateTime, ForeignKey, String, delete, or_, select
+from sqlalchemy import DateTime, ForeignKey, String, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -62,7 +62,7 @@ class PasswordChange(Input):
 
 
 class ResetRequest(Input):
-    identifier: Trimmed = Field(min_length=1, max_length=254)
+    identifier: Trimmed = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=254)
 
 
 class ResetComplete(Input):
@@ -173,9 +173,7 @@ def forgot_password(data: ResetRequest, background_tasks: BackgroundTasks, db: S
     # A uniform response avoids disclosing which customer accounts exist.
     result = {"accepted": True}
     identifier = data.identifier.lower()
-    phone = normalize_mobile(identifier)
-    lookup = or_(Customer.email == identifier, Customer.mobile == phone) if phone else Customer.email == identifier
-    row = db.scalar(select(Customer).where(lookup, Customer.is_active.is_(True),
+    row = db.scalar(select(Customer).where(Customer.email == identifier, Customer.is_active.is_(True),
                                          Customer.is_staff.is_(False), Customer.is_admin.is_(False)).with_for_update())
     if row is None:
         return result

@@ -64,5 +64,11 @@ for (const [path, heading] of [
       assert.match(html, /type="password"/)
       assert.match(html, /href="\/register"/)
     }
+    if (path === '/forgot-password') {
+      assert.match(html, /Email Address/)
+      assert.match(html, /type="email"/)
+      assert.match(html, /name="identifier"/)
+      assert.doesNotMatch(html, /Email or Mobile Number/)
+    }
   })
 }

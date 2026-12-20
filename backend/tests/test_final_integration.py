@@ -56,8 +56,10 @@ def test_profile_and_password_recovery(db_engine, monkeypatch):
         assert customer.post("/api/auth/forgot-password", json={"identifier":first["email"]}).status_code == 503
         monkeypatch.setattr(self_service, "recovery_available", lambda: True)
         monkeypatch.setattr(self_service, "deliver_reset", lambda email, token: captured.append((email, token)))
+        assert customer.post("/api/auth/forgot-password", json={"identifier":first["mobile"]}).status_code == 422
+        assert captured == []
         unknown = customer.post("/api/auth/forgot-password", json={"identifier":"missing@example.test"})
-        known = customer.post("/api/auth/forgot-password", json={"identifier":first["email"]})
+        known = customer.post("/api/auth/forgot-password", json={"identifier":first["email"].upper()})
         assert unknown.status_code == known.status_code == 200 and unknown.json() == known.json()
         assert len(captured) == 1 and captured[0][0] == first["email"]
         token = captured[0][1]
