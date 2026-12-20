@@ -166,6 +166,8 @@ def owned_online_subscription(subscription_id, account, db):
 def record_online_payment(row, payment_id, db):
     row.razorpay_payment_id = payment_id
     row.confirmed_at = datetime.now(timezone.utc)
+    from .notifications import subscription_payment_notice
+    subscription_payment_notice(db, row)
     db.commit()
 
 
@@ -231,5 +233,7 @@ def confirm(subscription_id: int, account: Customer = Depends(admin_account), db
             raise HTTPException(409, "Start date has passed. A new checkout is required.")
         row.confirmed_at = datetime.now(timezone.utc)
         row.confirmed_by = account.id
+        from .notifications import subscription_payment_notice
+        subscription_payment_notice(db, row)
         db.commit()
     return describe(row, today)

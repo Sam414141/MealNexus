@@ -49,7 +49,7 @@ export default function Register() {
         </label>
         <label className="signin-field">Mobile Number
           <input name="mobile" type="tel" autoComplete="tel" placeholder="+91 98230 11450" maxLength="24" required />
-          <span>Used for customer identification and contact (lunch reminders are sent via in-app &amp; email)</span>
+          <span>Used for customer identification and contact. You can enable email alerts in Profile.</span>
         </label>
         <div className="password-pair">
           <label className="signin-field">Password

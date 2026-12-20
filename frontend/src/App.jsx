@@ -1,6 +1,7 @@
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import CustomerSignIn from './signin/CustomerSignIn'
 import PasswordRecovery from './signin/PasswordRecovery'
+import EmailVerification from './signin/EmailVerification'
 import Profile, { AccountSecurity } from './customer/Profile'
 import Notifications from './customer/Notifications'
 import Register from './customer/Register'
@@ -28,6 +29,7 @@ export default function App() {
     <Route path="/signin" element={<CustomerSignIn />} />
     <Route path="/forgot-password" element={<PasswordRecovery key="forgot" />} />
     <Route path="/reset-password" element={<PasswordRecovery key="reset" reset />} />
+    <Route path="/verify-email" element={<EmailVerification />} />
     <Route path="/account/security" element={<AccountSecurity />} />
     <Route path="/register" element={<Register />} />
     <Route path="/customer/dashboard" element={<Dashboard />} />

@@ -18,6 +18,7 @@ from test_final_integration import (
     test_connected_system_workflow as connected_workflow,
     test_profile_and_password_recovery as profile_workflow,
 )
+from test_email_notifications import test_email_preferences_and_delivery as email_workflow
 
 
 @pytest.fixture
@@ -44,12 +45,17 @@ def postgres_engine(monkeypatch):
         with isolated.begin() as connection:
             connection.execute(text("INSERT INTO customers (full_name,email,password_hash) "
                                     "VALUES ('Legacy Fixture','legacy@example.test','synthetic')"))
-        command.upgrade(config, "head")
+        command.upgrade(config, "0009_customer_completion")
         with isolated.connect() as connection:
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0009_customer_completion"
             assert connection.scalar(text("SELECT is_active FROM customers WHERE email='legacy@example.test'"))
             assert connection.scalar(text("SELECT count(*) FROM meal_plans")) == 3
         command.downgrade(config, "0008_admin_controls")
+        command.upgrade(config, "head")
+        with isolated.connect() as connection:
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010_email_notifications"
+            assert connection.scalar(text("SELECT is_active FROM customers WHERE email='legacy@example.test'"))
+        command.downgrade(config, "0009_customer_completion")
         command.upgrade(config, "head")
 
         def testing_session():
@@ -68,6 +74,10 @@ def postgres_engine(monkeypatch):
 
 def test_connected_system_postgresql(postgres_engine, monkeypatch):
     connected_workflow(postgres_engine, monkeypatch)
+
+
+def test_email_workflow_postgresql(postgres_engine, monkeypatch):
+    email_workflow(postgres_engine, monkeypatch)
 
 
 def test_profile_recovery_postgresql(postgres_engine, monkeypatch):

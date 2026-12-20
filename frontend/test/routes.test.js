@@ -27,6 +27,7 @@ for (const [path, heading] of [
   ['/register', 'Create account'],
   ['/forgot-password', 'Forgot password'],
   ['/reset-password', 'Reset password'],
+  ['/verify-email', 'Verify email'],
   ['/customer/profile', 'Profile'],
   ['/account/security', 'Account security'],
   ['/customer/notifications', 'Notifications'],

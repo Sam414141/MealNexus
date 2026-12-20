@@ -18,6 +18,7 @@ from .staff import router as staff_router
 from .admin import router as admin_router
 from .self_service import router as self_service_router
 from .notifications import router as notifications_router
+from .email_notifications import router as email_router, email_tick, delivery_available
 
 
 async def schedule_lunches(stop):
@@ -32,16 +33,31 @@ async def schedule_lunches(stop):
             pass
 
 
+async def send_notification_emails(stop):
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(email_tick)
+        except Exception:
+            logging.getLogger(__name__).error("Notification email worker failed; retrying.")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=15)
+        except TimeoutError:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     stop = asyncio.Event()
-    task = asyncio.create_task(schedule_lunches(stop)) if MEAL_SCHEDULER_ENABLED else None
+    tasks = []
+    if MEAL_SCHEDULER_ENABLED:
+        tasks.append(asyncio.create_task(schedule_lunches(stop)))
+    if delivery_available():
+        tasks.append(asyncio.create_task(send_notification_emails(stop)))
     try:
         yield
     finally:
         stop.set()
-        if task:
-            await task
+        await asyncio.gather(*tasks)
         engine.dispose()
 
 
@@ -61,6 +77,7 @@ app.include_router(staff_router)
 app.include_router(admin_router)
 app.include_router(self_service_router)
 app.include_router(notifications_router)
+app.include_router(email_router)
 
 
 @app.exception_handler(RequestValidationError)

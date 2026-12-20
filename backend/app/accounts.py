@@ -29,6 +29,8 @@ class Customer(Base):
     delivery_address: Mapped[str | None] = mapped_column(String(350))
     delivery_locality: Mapped[str | None] = mapped_column(String(120))
     delivery_pincode: Mapped[str | None] = mapped_column(String(6))
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_notifications_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     password_hash: Mapped[str] = mapped_column(String(192))
 
     @property

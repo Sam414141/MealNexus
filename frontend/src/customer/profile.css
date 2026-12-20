@@ -28,3 +28,7 @@
 @media (max-width: 720px) { .profile-grid { grid-template-columns: 1fr; } .profile-grid section { padding: 16px; } }
 @media (max-width: 560px) { .notice-list li { grid-template-columns: 34px minmax(0,1fr); padding: 12px; }
   .notice-list time { grid-column: 2; white-space: normal; } }
+
+.profile-side { display: grid; gap: 20px; min-width: 0; }
+.email-status { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.email-preferences p { overflow-wrap:anywhere; }

@@ -39,9 +39,13 @@ def emit(db, customer_id, key, kind, title, message, occurred_at, known=None):
     if known is not None and key in known:
         return
     insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
-    db.execute(insert(Notification).values(customer_id=customer_id, event_key=key, kind=kind,
-                                           title=title, message=message, created_at=aware(occurred_at).astimezone(timezone.utc))
-               .on_conflict_do_nothing(index_elements=["customer_id", "event_key"]))
+    occurred_at = aware(occurred_at).astimezone(timezone.utc)
+    notification_id = db.scalar(insert(Notification).values(
+        customer_id=customer_id, event_key=key, kind=kind, title=title, message=message, created_at=occurred_at)
+        .on_conflict_do_nothing(index_elements=["customer_id", "event_key"]).returning(Notification.id))
+    if notification_id is not None:
+        from .email_notifications import enqueue_notification
+        enqueue_notification(db, notification_id, customer_id, occurred_at)
     if known is not None:
         known.add(key)
 
@@ -94,6 +98,33 @@ def kitchen_notice(db, kind, record, subscription, task, known=None):
          f"{reference}: {label}.", occurred_at or task.updated_at, known)
 
 
+def subscription_payment_notice(db, row, known=None):
+    emit(db, row.customer_id, f"sub:{row.id}:confirmed", "plan", "Subscription payment confirmed",
+         f"{row.plan_name}: {row.credits} lunch credits, {row.starts_on:%d %b} – {row.ends_on:%d %b %Y}.", row.confirmed_at, known)
+
+
+def skip_notice(db, subscription, booking, known=None):
+    emit(db, subscription.customer_id, f"booking:{booking.id}:skip", "skip", "On-time cancellation confirmed",
+         f"Lunch on {booking.service_date:%d %b %Y} skipped. Eligible skips preserve credits and keep plan expiry.",
+         booking.skip_requested_at, known)
+
+
+def credit_notice(db, subscription, booking, entry, known=None):
+    title = "Credit restored" if entry.delta == 1 else "Lunch credit used"
+    emit(db, subscription.customer_id, f"credit:{entry.id}", "credit", title,
+         f"{booking.service_date:%d %b %Y} · {abs(entry.delta)} lunch credit.", entry.created_at, known)
+
+
+def regular_payment_notice(db, row, known=None):
+    emit(db, row.customer_id, f"order:{row.id}:confirmed", "order", "Regular order payment confirmed",
+         f"ORD-{row.id} · {row.service_date:%d %b %Y}.", row.confirmed_at, known)
+
+
+def attendance_notice(db, subscription, booking, row, known=None):
+    emit(db, subscription.customer_id, f"booking:{booking.id}:attendance", "order", "Attendance verified",
+         f"Your lunch attendance for MN-{booking.id} was verified.", row.verified_at, known)
+
+
 def sync_customer(db, customer_id, now):
     """Catch up historical committed events, including purchases before this migration."""
     known = existing_keys(db, customer_id)
@@ -102,28 +133,23 @@ def sync_customer(db, customer_id, now):
         Subscription.customer_id == customer_id, Subscription.confirmed_at.is_not(None),
         (Subscription.confirmed_at >= since) | (Subscription.ends_on >= now.date()))))
     for row in subscriptions:
-        emit(db, customer_id, f"sub:{row.id}:confirmed", "plan", "Subscription payment confirmed",
-             f"{row.plan_name}: {row.credits} lunch credits, {row.starts_on:%d %b} – {row.ends_on:%d %b %Y}.", row.confirmed_at, known)
+        subscription_payment_notice(db, row, known)
         service_alerts(db, row, now, known)
 
     bookings = db.execute(select(MealBooking, Subscription).join(Subscription).where(
         Subscription.customer_id == customer_id, MealBooking.skip_requested_at >= since,
         MealBooking.skip_requested_at <= MealBooking.cutoff_at))
     for booking, row in bookings:
-        emit(db, customer_id, f"booking:{booking.id}:skip", "skip", "On-time cancellation confirmed",
-             f"Lunch on {booking.service_date:%d %b %Y} skipped. Eligible skips preserve credits and keep plan expiry.",
-             booking.skip_requested_at, known)
-    credits = db.execute(select(CreditEntry, MealBooking).join(MealBooking).join(Subscription).where(
+        skip_notice(db, row, booking, known)
+    credits = db.execute(select(CreditEntry, MealBooking, Subscription).join(MealBooking, CreditEntry.booking_id == MealBooking.id)
+                         .join(Subscription, MealBooking.subscription_id == Subscription.id).where(
         Subscription.customer_id == customer_id, CreditEntry.created_at >= since))
-    for entry, booking in credits:
-        title = "Credit restored" if entry.delta == 1 else "Lunch credit used"
-        emit(db, customer_id, f"credit:{entry.id}", "credit", title,
-             f"{booking.service_date:%d %b %Y} · {abs(entry.delta)} lunch credit.", entry.created_at, known)
+    for entry, booking, subscription in credits:
+        credit_notice(db, subscription, booking, entry, known)
     orders = db.scalars(select(RegularOrder).where(RegularOrder.customer_id == customer_id,
                                                  RegularOrder.confirmed_at >= since))
     for row in orders:
-        emit(db, customer_id, f"order:{row.id}:confirmed", "order", "Regular order payment confirmed",
-             f"ORD-{row.id} · {row.service_date:%d %b %Y}.", row.confirmed_at, known)
+        regular_payment_notice(db, row, known)
     booking_tasks = db.execute(select(KitchenTask, MealBooking, Subscription).join(
         MealBooking, KitchenTask.booking_id == MealBooking.id).join(Subscription).where(
         Subscription.customer_id == customer_id, KitchenTask.updated_at >= since))
@@ -134,11 +160,11 @@ def sync_customer(db, customer_id, now):
         RegularOrder.customer_id == customer_id, KitchenTask.updated_at >= since))
     for task, row in order_tasks:
         kitchen_notice(db, "order", row, None, task, known)
-    attendance = db.execute(select(MealAttendance, MealBooking).join(MealBooking).join(Subscription).where(
+    attendance = db.execute(select(MealAttendance, MealBooking, Subscription).join(MealBooking, MealAttendance.booking_id == MealBooking.id)
+                             .join(Subscription, MealBooking.subscription_id == Subscription.id).where(
         Subscription.customer_id == customer_id, MealAttendance.verified_at >= since))
-    for row, booking in attendance:
-        emit(db, customer_id, f"booking:{booking.id}:attendance", "order", "Attendance verified",
-             f"Your lunch attendance for MN-{booking.id} was verified.", row.verified_at, known)
+    for row, booking, subscription in attendance:
+        attendance_notice(db, subscription, booking, row, known)
     db.commit()
 
 

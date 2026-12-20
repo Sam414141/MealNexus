@@ -32,6 +32,7 @@
 - Chunk 7 checks: 51 automated tests (including PostgreSQL upgrades/downgrades, connected customer/admin/staff flows and concurrent one-time recovery), frontend build, npm audit and responsive profile/notification workflows passed. Local API health, admin and staff sign-in verified after migration; scheduler enabled. CI runs on feature branches; live SMTP delivery remains unconfigured.
 - Chunk 7 pre-push: 51 tests, build, governance, Gitleaks history/index, local credential checks, npm audit, Trivy npm lockfile and Python OSV checks passed. Native Semgrep timed out; independent checks of both local rules and the seven new endpoint guards passed. First GitHub CI backend job passed; frontend SSR tests corrected for Node 22 module resolution.
 - Main integration (PR #2): Chunks 1–3 are already in main; Chunks 4–7 approved for merge by the owner with an explicit teammate-review waiver. Final 51 tests, build, PR CI, Gitleaks, credential checks, npm audit, Python OSV and Trivy npm scan passed. Windows Semgrep timed out; both independent rule checks passed. Local migration 0009 and API/database health 200 verified.
+- Email readiness (feature/email-notifications): Brevo SMTP, verified opt-in email alerts, durable delivery queue and retries. Migration 0010 applied locally with approval; API/database health 200. 56 automated tests, build, dependency checks and responsive email settings passed. Brevo accepted both approved verification/payment test emails using disposable data, verification and opt-in passed, and the queue prevented duplicate delivery. Local API restarted with SMTP enabled; recipient inbox confirmation pending.
 
 ## Key rules
 
@@ -49,4 +50,4 @@
 
 ## Next
 
-Before deployment: user acceptance testing, configured SMTP/email delivery, production infrastructure, HTTPS and verified backups. User approved retaining demo rules until meal timing, delivery eligibility, cancellation/refunds and recipe stock policies are finalized. Live payments/webhooks remain pending.
+Before deployment: confirm test emails arrived, complete user acceptance testing, production infrastructure, HTTPS and verified backups. User approved retaining demo rules until meal timing, delivery eligibility, cancellation/refunds and recipe stock policies are finalized. Live payments/webhooks remain pending.

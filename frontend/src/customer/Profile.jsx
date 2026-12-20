@@ -34,6 +34,50 @@ export function PasswordForm() {
   </form>
 }
 
+
+function EmailPreferences({ customer, setData }) {
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  async function requestVerification() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await api.post('/customer/email/verify-request')
+      setNotice('Check your registered email for the verification link.')
+    } catch (err) { setError(authError(err)) } finally { setBusy(false) }
+  }
+  async function changePreference() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const { data } = await api.post('/customer/email/preferences', { enabled: !customer.email_notifications_enabled })
+      setData(current => ({ ...current, customer: { ...current.customer, ...data } }))
+      setNotice(data.email_notifications_enabled ? 'Email alerts enabled.' : 'Email alerts disabled.')
+    } catch (err) { setError(authError(err)) } finally { setBusy(false) }
+  }
+  return <section className="email-preferences">
+    <h2>Email &amp; Notifications</h2>
+    <p>Receive meal cutoff reminders, low-credit and expiry alerts, payment confirmations and order updates by email.</p>
+    <div className="profile-form">
+      <div className="email-status"><b>Email address</b><span className={'payment-status ' + (customer.email_verified ? 'paid' : 'pending')}>{customer.email_verified ? 'Verified' : 'Verification required'}</span></div>
+      <p>{customer.email}</p>
+      {!customer.email_verified && <button type="button" className="action-outline"
+        disabled={busy || !customer.smtp_available} onClick={requestVerification}>Send verification email</button>}
+      <div className="email-status"><b>Email notifications</b><span className={'payment-status ' + (customer.email_notifications_enabled ? 'paid' : '')}>
+        {customer.email_notifications_enabled ? 'Enabled' : 'Disabled'}</span></div>
+      <button type="button" className={customer.email_notifications_enabled ? 'action-outline' : 'action-primary'}
+        disabled={busy || (!customer.email_notifications_enabled && (!customer.email_verified || !customer.email_notifications_available))}
+        onClick={changePreference}>{customer.email_notifications_enabled ? 'Disable email alerts' : 'Enable email alerts'}</button>
+      {!customer.smtp_available && <p>Email delivery is currently unavailable. In-app notifications continue to work.</p>}
+      {customer.smtp_available && !customer.email_notifications_available && <p>The email notification service is currently unavailable.</p>}
+      {notice && <p role="status">{notice}</p>}{error && <p className="profile-error" role="alert">{error}</p>}
+    </div>
+  </section>
+}
+
 export default function Profile() {
   const { data, setData, error, setError, handleError, refresh } = usePortalData('/customer/profile')
   const navigate = useNavigate()
@@ -80,7 +124,8 @@ export default function Profile() {
           {notice && <p role="status">{notice}</p>}
           <button className="action-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Profile Details'}</button>
         </form></section>
-        <section><h2>Change Password</h2><PasswordForm /></section>
+        <div className="profile-side"><section><h2>Change Password</h2><PasswordForm /></section>
+          <EmailPreferences customer={customer} setData={setData} /></div>
       </div>
     </main>
   </div>

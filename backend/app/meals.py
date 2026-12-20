@@ -136,12 +136,15 @@ def settle_and_schedule(db, subscription, now):
     ledger = ledger_entries(db, subscription.id)
     remaining = subscription.credits + sum(sum(entries) for entries in ledger.values())
     utc_now = now.astimezone(timezone.utc)
+    debits = []
     for booking in bookings.values():
         if (booking.skip_requested_at or booking.closed_at or ledger.get(booking.id)
                 or now <= aware(booking.cutoff_at)):
             continue
         if remaining > 0 and aware(subscription.confirmed_at) <= aware(booking.cutoff_at):
-            db.add(CreditEntry(booking_id=booking.id, delta=-1, created_at=utc_now))
+            entry = CreditEntry(booking_id=booking.id, delta=-1, created_at=utc_now)
+            db.add(entry)
+            debits.append((booking, entry))
             remaining -= 1
         else:
             booking.closed_at = utc_now
@@ -156,6 +159,11 @@ def settle_and_schedule(db, subscription, now):
         if day not in bookings and requestable(subscription, day, service_times(day)[1], now):
             db.add(make_booking(subscription.id, day))
             reserved += 1
+    if debits:
+        db.flush()
+        from .notifications import credit_notice
+        for booking, entry in debits:
+            credit_notice(db, subscription, booking, entry)
 
 
 def scheduler_tick():
@@ -234,7 +242,7 @@ def skip(subscription_id: int, data: SkipRange, account: Customer = Depends(cust
     now = now_ist()
     bookings = booking_entries(db, subscription.id)
     ledger = ledger_entries(db, subscription.id)
-    changed = 0
+    changed = []
     for day in days_between(data.starts_on, data.ends_on):
         booking = bookings.get(day)
         if booking and booking.skip_requested_at and not ledger.get(booking.id):
@@ -249,9 +257,13 @@ def skip(subscription_id: int, data: SkipRange, account: Customer = Depends(cust
             booking = make_booking(subscription.id, day)
             db.add(booking)
         booking.skip_requested_at = now.astimezone(timezone.utc)
-        changed += 1
+        changed.append(booking)
+    db.flush()
+    from .notifications import skip_notice
+    for booking in changed:
+        skip_notice(db, subscription, booking)
     db.commit()
-    return {"skipped": changed}
+    return {"skipped": len(changed)}
 
 
 def correction_allowed(subscription, booking, entries, now):
@@ -301,8 +313,12 @@ def reverse(booking_id: int, data: Correction, account: Customer = Depends(admin
         return {"reversed": True}
     if not correction_allowed(subscription, booking, entries, now_ist()):
         raise HTTPException(409, "A recorded on-time skip and an erroneous debit are required.")
-    db.add(CreditEntry(booking_id=booking.id, delta=1, created_at=now_ist().astimezone(timezone.utc),
-                       admin_id=account.id, reason=data.reason))
+    entry = CreditEntry(booking_id=booking.id, delta=1, created_at=now_ist().astimezone(timezone.utc),
+                        admin_id=account.id, reason=data.reason)
+    db.add(entry)
+    db.flush()
+    from .notifications import credit_notice
+    credit_notice(db, subscription, booking, entry)
     db.commit()
     return {"reversed": True}
 

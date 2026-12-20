@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app import accounts, admin, food, meals, notifications, self_service, staff, subscriptions
+from app import accounts, admin, email_notifications, food, meals, notifications, self_service, staff, subscriptions
 from app.accounts import COOKIE, Customer, CustomerSession, token_digest
 from app.main import app
 from app.self_service import PasswordReset
@@ -100,6 +100,9 @@ def test_connected_system_workflow(db_engine, monkeypatch):
         admin_data = register(manager, 1)
         register(outsider, 3)
         with Session(db_engine) as db:
+            opted_in = datetime.now(timezone.utc)
+            db.execute(update(Customer).where(Customer.email == buyer_data["email"]).values(
+                email_verified_at=opted_in, email_notifications_since=opted_in))
             db.execute(update(Customer).where(Customer.email == admin_data["email"]).values(is_admin=True))
             db.commit()
         worker_data = {"full_name":"Staff Fixture", "email":"worker@example.test", "mobile":"9876543212", "password":PASSWORD}
@@ -115,6 +118,10 @@ def test_connected_system_workflow(db_engine, monkeypatch):
         assert order.status_code == 201
         sub_id = order.json()["id"]
         assert manager.post(f"/api/admin/counter-payments/{sub_id}/confirm").status_code == 200
+        with Session(db_engine) as db:
+            queued = db.scalar(select(notifications.Notification).join(email_notifications.NotificationEmail)
+                               .where(notifications.Notification.event_key == f"sub:{sub_id}:confirmed"))
+            assert queued is not None
         for module in (subscriptions, food, admin):
             monkeypatch.setattr(module, "local_today", lambda: service_day)
         # The committed subscription is materialized prospectively before its cutoff.
@@ -156,6 +163,13 @@ def test_connected_system_workflow(db_engine, monkeypatch):
         pickup=next(row for row in history["orders"] if row["id"] == regular_id)["pickup_code"]
         assert worker.post(f"/api/staff/handover/order/{regular_id}",json={"action":"pickup","pickup_code":pickup}).status_code == 200
         assert buyer.get("/api/customer/dashboard").json()["subscription"]["remaining_credits"] == 14
+        with Session(db_engine) as db:
+            queued = list(db.scalars(select(notifications.Notification).join(email_notifications.NotificationEmail)))
+            assert {"reminder", "skip", "plan", "credit", "order"} <= {notice.kind for notice in queued}
+            assert {f"order:{regular_id}:confirmed", f"booking:{booking['id']}:attendance"} <= {notice.event_key for notice in queued}
+            reminder = next(notice for notice in queued if notice.kind == "reminder")
+            email_notifications.deliver_notification(db, reminder.id, clock[0])
+            assert db.get(email_notifications.NotificationEmail, reminder.id).status == "cancelled"
         inbox=buyer.get("/api/customer/notifications").json()
         assert inbox["unread"] > 0
         assert {"reminder","skip","plan","credit","order"} <= {row["kind"] for row in inbox["notifications"]}

@@ -155,6 +155,8 @@ def edit_account(account_id: int, data: AccountEdit, account: Customer = Depends
     if row.email != data.email.lower():
         from .self_service import invalidate_resets
         invalidate_resets(db, row.id)
+        from .email_notifications import revoke_email_preferences
+        revoke_email_preferences(db, row, reset_verification=True)
     row.full_name, row.email, row.mobile = data.full_name, data.email.lower(), mobile
     commit_unique(db, "An account already uses this email or mobile number.")
     return account_details(row)
@@ -168,6 +170,8 @@ def account_status(account_id: int, data: AccountStatus, account: Customer = Dep
     if not data.active:
         from .self_service import invalidate_resets
         invalidate_resets(db, row.id)
+        from .email_notifications import revoke_email_preferences
+        revoke_email_preferences(db, row)
         db.execute(delete(CustomerSession).where(CustomerSession.customer_id == row.id))
     db.commit()
     return account_details(row)
