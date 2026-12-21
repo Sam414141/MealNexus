@@ -1,19 +1,21 @@
 """Staff kitchen progress, attendance and handover over existing paid records."""
 import hmac
+import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from .accounts import Customer, Registration, allow_write, create_account, current_account, database_session, normalize_mobile
+from .accounts import (COOKIE, Customer, CustomerSession, Registration, allow_write, create_account,
+                       current_account, database_session, normalize_mobile, token_digest)
 from .database import Base
 from .food import RegularOrder, menu_for, menu_items, order_lines
 from .meals import CreditEntry, MealBooking, aware, now_ist
-from .subscriptions import Subscription, admin_account
+from .subscriptions import Subscription, admin_account, customer_account
 from .timings import service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api")
@@ -55,6 +57,15 @@ class MealAttendance(Base):
     verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AttendancePass(Base):
+    __tablename__ = "attendance_passes"
+    __table_args__ = (UniqueConstraint("digest", name="uq_attendance_pass_digest"),)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("meal_bookings.id", ondelete="CASCADE"), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    session_digest: Mapped[str] = mapped_column(ForeignKey("customer_sessions.digest", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class KitchenUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: KitchenStatus
@@ -72,6 +83,11 @@ class AttendanceInput(BaseModel):
     customer: str = Field(min_length=1, max_length=120)
     booking_code: str = Field(pattern=r"(?i)^MN-[1-9][0-9]{0,9}$")
     service_date: date
+
+
+class AttendanceQrInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: SecretStr = Field(min_length=48, max_length=48)
 
 
 def staff_account(account: Customer = Depends(current_account)):
@@ -247,6 +263,11 @@ def verify_attendance(data: AttendanceInput, account: Customer = Depends(staff_a
     phone = normalize_mobile(identity)
     if not (identity.casefold() == customer.full_name.casefold() or phone and phone == customer.mobile):
         return {"result": "not_found"}
+    return record_attendance(db, booking, subscription, customer, account)
+
+
+def record_attendance(db, booking, subscription, customer, staff):
+    """The subscription lock is held by both manual and QR verification."""
     if booking.skip_requested_at:
         return {"result": "cancelled"}
     if not is_charged(db, booking, subscription, now_ist().date()) or booking.service_mode != "dine_in":
@@ -256,13 +277,75 @@ def verify_attendance(data: AttendanceInput, account: Customer = Depends(staff_a
               "plan_name": subscription.plan_name, "service_date": booking.service_date}
     if existing:
         return dict(result, result="already_verified", verified_at=aware(existing.verified_at))
-    row = MealAttendance(booking_id=booking.id, staff_id=account.id, verified_at=datetime.now(timezone.utc))
+    row = MealAttendance(booking_id=booking.id, staff_id=staff.id, verified_at=datetime.now(timezone.utc))
     db.add(row)
     db.flush()
     from .notifications import attendance_notice
     attendance_notice(db, subscription, booking, row)
     db.commit()
     return dict(result, result="verified", verified_at=aware(row.verified_at))
+
+
+@router.post("/customer/attendance/{booking_id}/qr", dependencies=[Depends(allow_write)])
+def issue_attendance_qr(booking_id: int, request: Request, account: Customer = Depends(customer_account),
+                        db: Session = Depends(database_session)):
+    if not 1 <= booking_id <= 2147483647:
+        raise HTTPException(404, "Meal booking not found.")
+    booking = db.get(MealBooking, booking_id)
+    if not booking:
+        raise HTTPException(404, "Meal booking not found.")
+    subscription = db.scalar(select(Subscription).where(Subscription.id == booking.subscription_id,
+                             Subscription.customer_id == account.id).with_for_update())
+    if not subscription:
+        raise HTTPException(404, "Meal booking not found.")
+    db.refresh(booking)
+    if not is_charged(db, booking, subscription, now_ist().date()) or booking.service_mode != "dine_in":
+        raise HTTPException(409, "Attendance QR is available for today's charged dine-in meal.")
+    if attendance_for(db, booking.id):
+        raise HTTPException(409, "Attendance is already verified.")
+    now = datetime.now(timezone.utc)
+    session = db.scalar(select(CustomerSession).where(
+        CustomerSession.digest == token_digest(request.cookies.get(COOKIE, "")),
+        CustomerSession.customer_id == account.id, CustomerSession.expires_at > now).with_for_update(read=True))
+    if not session:
+        raise HTTPException(401, "Please sign in.")
+    token = "MNQR-" + secrets.token_urlsafe(32)
+    expires_at = min(now + timedelta(minutes=2), aware(session.expires_at))
+    attendance_pass = db.get(AttendancePass, booking.id)
+    if attendance_pass is None:
+        attendance_pass = AttendancePass(booking_id=booking.id)
+        db.add(attendance_pass)
+    attendance_pass.digest = token_digest(token)
+    attendance_pass.session_digest = session.digest
+    attendance_pass.expires_at = expires_at
+    db.commit()
+    return {"token": token, "expires_at": expires_at, "reference": f"MN-{booking.id}"}
+
+
+@router.post("/staff/attendance/qr", dependencies=[Depends(allow_write)])
+def verify_attendance_qr(data: AttendanceQrInput, account: Customer = Depends(staff_account),
+                         db: Session = Depends(database_session)):
+    token = data.token.get_secret_value()
+    invalid = {"result": "invalid_qr"}
+    if not re.fullmatch(r"MNQR-[A-Za-z0-9_-]{43}", token):
+        return invalid
+    digest = token_digest(token)
+    attendance_pass = db.scalar(select(AttendancePass).where(AttendancePass.digest == digest))
+    if not attendance_pass:
+        return invalid
+    booking, subscription = locked_source(db, "booking", attendance_pass.booking_id)
+    # Re-read after the parent lock: a refresh, sign-out or competing scan may have intervened.
+    attendance_pass = db.scalar(select(AttendancePass).where(AttendancePass.digest == digest)
+                                .execution_options(populate_existing=True))
+    now = datetime.now(timezone.utc)
+    if not attendance_pass or aware(attendance_pass.expires_at) <= now:
+        return invalid
+    session = db.scalar(select(CustomerSession).where(CustomerSession.digest == attendance_pass.session_digest,
+        CustomerSession.customer_id == subscription.customer_id, CustomerSession.expires_at > now).with_for_update(read=True))
+    customer = db.get(Customer, subscription.customer_id)
+    if not session or not customer or not customer.is_active or customer.role != "customer":
+        return invalid
+    return record_attendance(db, booking, subscription, customer, account)
 
 
 @router.post("/staff/handover/{kind}/{record_id}", dependencies=[Depends(allow_write)])

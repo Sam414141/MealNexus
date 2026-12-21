@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, LockKeyhole } from 'lucide-react'
 import usePortalData from '../api/usePortalData'
 import { formatDate, mealLabels } from './subscriptionUtils'
+import AttendanceQr from './AttendanceQr'
 import './customer.css'
 import './subscriptions.css'
 import './food.css'
@@ -28,8 +29,11 @@ export default function MealDetails() {
           <div className="checkout-warning"><LockKeyhole size={20} /><div><b>Policy under review</b>
             <p>Daily service overrides and delivery eligibility are pending approval.</p></div></div>
           {meal.booking_reference && <section className="checkout-card"><h2>Meal verification</h2>
-            <p>Booking code: <b>{meal.booking_reference}</b></p>
-            {meal.attendance_verified_at && <p>Attendance verified.</p>}
+            {meal.date === data.today && meal.status === 'charged' && meal.service_mode === 'dine_in' ?
+              <AttendanceQr key={meal.booking_reference} meal={meal} /> : <>
+                <p>Booking code: <b>{meal.booking_reference}</b></p>
+                {meal.attendance_verified_at && <p>Attendance verified.</p>}
+              </>}
             {meal.pickup_code && <p>Pickup code: <b>{meal.pickup_code}</b></p>}
             {meal.handover_status && <p>Handover: {meal.handover_status.replaceAll('_', ' ')}</p>}
           </section>}

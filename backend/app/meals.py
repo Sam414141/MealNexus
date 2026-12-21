@@ -343,4 +343,6 @@ def dashboard_meals(db, subscription, now):
     upcoming = next((day for day in details["days"] if day["service_at"] > now and
                      day["status"] in ("scheduled", "awaiting_charge", "charged")), None)
     activity = [day for day in reversed(details["days"]) if day["status"] in ("skipped", "charged", "reversed")]
-    return details["remaining_credits"], upcoming, activity[:5]
+    attendance = next((day for day in details["days"] if day["date"] == now.date()
+                       and day["status"] == "charged" and day["service_mode"] == "dine_in"), None)
+    return details["remaining_credits"], upcoming, activity[:5], attendance

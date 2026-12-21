@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
 import CustomerSidebar from './CustomerSidebar'
+import AttendanceQr from './AttendanceQr'
 import { NoticeList } from './Notifications'
 import { formatDate, rupees, statusLabels } from './subscriptionUtils'
 import credits from './icons/credits.svg'
@@ -23,6 +24,7 @@ export default function Dashboard() {
   const [pending, setPending] = useState([])
   const [today, setToday] = useState('')
   const [nextMeal, setNextMeal] = useState(null)
+  const [attendanceMeal, setAttendanceMeal] = useState(null)
   const [activity, setActivity] = useState([])
   const [notifications, setNotifications] = useState([])
   const [unread, setUnread] = useState(0)
@@ -39,6 +41,7 @@ export default function Dashboard() {
         setPending(data.pending_subscriptions || [])
         setToday(data.today)
         setNextMeal(data.next_meal)
+        setAttendanceMeal(data.attendance_meal)
         setActivity(data.meal_activity || [])
         setNotifications(data.notifications || [])
         setUnread(data.unread_notifications || 0)
@@ -114,6 +117,10 @@ export default function Dashboard() {
           <button onClick={signOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
           {error && <p role="alert">{error}</p>}</section>
       </div>
+      {plan && <section><h2>Today's meal attendance</h2>
+        {attendanceMeal ? <AttendanceQr key={attendanceMeal.booking_reference} meal={attendanceMeal} /> :
+          <p>Your attendance QR becomes available once today's eligible dine-in meal credit is charged. Refresh the dashboard after the cutoff.</p>}
+      </section>}
       <section id="activity"><h2>Recent Activity &amp; Notifications</h2>
         {notifications.length ? <NoticeList items={notifications} /> : activity.length ? <ul className="subscription-list">{activity.map(day => <li key={day.date}>
           <b>{formatDate(day.date)}</b><span>{day.status === 'charged' ? '1 credit used' : day.status === 'reversed' ? 'Credit restored' : 'Lunch skipped'}</span>

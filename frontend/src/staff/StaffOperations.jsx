@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { AlertCircle, CheckCircle2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ClipboardCheck, PackageCheck, Utensils } from 'lucide-react'
 import { api, authError } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from '../customer/subscriptionUtils'
 import brand from '../customer/icons/brand.svg'
+import AttendanceScanner from './AttendanceScanner'
 import '../customer/customer.css'
 import '../customer/subscriptions.css'
 import './staff.css'
@@ -24,14 +25,18 @@ function StaffShell({ staff, children }) {
       setError(authError(err))
     }
   }
-  return <div className="staff-portal">
-    <header className="staff-header"><div className="portal-brand"><span><img src={brand} width="20" height="20" alt="" /></span>
-      <div>MealNexus Staff<small>Kitchen &amp; Counter Operations</small></div></div>
-      <nav aria-label="Staff navigation"><NavLink to="/staff/kitchen">Kitchen Orders</NavLink>
-        <NavLink to="/staff/attendance">Verify Meal</NavLink><NavLink to="/staff/handover">Handover</NavLink>
-        <Link to="/account/security">Change password</Link><button onClick={signOut}>Sign out</button></nav></header>
-    <main className="staff-main"><small className="staff-name">Signed in as {staff.full_name}</small>
-      {error && <p role="alert">{error}</p>}{children}</main>
+  return <div className="portal staff-portal">
+    <aside className="portal-sidebar staff-sidebar"><div className="portal-brand"><span><img src={brand} width="20" height="20" alt="" /></span>
+      <div>MealNexus<small>Staff Console</small></div></div>
+      <nav aria-label="Staff navigation">
+        <NavLink to="/staff/kitchen"><Utensils size={20} aria-hidden="true" />Kitchen Orders</NavLink>
+        <NavLink to="/staff/attendance"><ClipboardCheck size={20} aria-hidden="true" />Verify Meal</NavLink>
+        <NavLink to="/staff/handover"><PackageCheck size={20} aria-hidden="true" />Handover</NavLink>
+      </nav>
+      <div className="portal-identity staff-identity"><div>{staff.full_name} (Staff)<small><Link to="/account/security">Change password</Link></small></div>
+        <button onClick={signOut}>Sign out</button>{error && <p role="alert">{error}</p>}</div>
+    </aside>
+    <main className="staff-main">{children}</main>
   </div>
 }
 
@@ -64,7 +69,6 @@ export function KitchenQueue() {
   async function update(order, status) {
     setBusy(order.reference)
     setError('')
-    setNotice('')
     try {
       const { data: result } = await api.post('/staff/kitchen/' + order.kind + '/' + order.id, { status })
       setData(current => ({ ...current, orders: current.orders.map(row => row.reference === order.reference ? { ...row, ...result } : row) }))
@@ -109,33 +113,75 @@ const results = {
   cancelled: ['Cancelled booking', 'This booking was skipped and is ineligible.'],
   not_found: ['Booking not found', 'Check the booking code, customer identity and meal date.'],
   ineligible: ['Ineligible booking', 'Only a charged, eligible dine-in meal for today can be verified.'],
+  invalid_qr: ['Invalid or expired QR', 'Ask the customer to generate a new attendance QR, or verify their booking manually.'],
 }
 
 export function AttendanceVerification() {
   const { data, error, setError, handleError, refresh } = usePortalData('/staff/profile', 'staff')
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
-  async function verify(event) {
-    event.preventDefault()
+  const [source, setSource] = useState('qr')
+  const verificationLock = useRef(false)
+
+  async function verifyRequest(path, body) {
+    if (verificationLock.current) return
+    verificationLock.current = true
+    setSource(path.endsWith('/qr') ? 'qr' : 'manual')
     setBusy(true)
     setError('')
     setResult(null)
-    const fields = new FormData(event.currentTarget)
     try {
-      const { data: response } = await api.post('/staff/attendance/verify', {
-        customer: fields.get('customer'), booking_code: fields.get('booking_code'), service_date: fields.get('service_date'),
-      })
+      const { data: response } = await api.post(path, body)
       setResult(response)
     } catch (err) {
       handleError(err)
     } finally {
+      verificationLock.current = false
       setBusy(false)
     }
   }
+  function verify(event) {
+    event.preventDefault()
+    verifyRequest('/staff/attendance/verify', Object.fromEntries(new FormData(event.currentTarget)))
+  }
+  function verifyQr(token) {
+    if (verificationLock.current) return
+    if (!/^MNQR-[A-Za-z0-9_-]{43}$/.test(token)) {
+      setSource('qr')
+      setError('')
+      setResult({ result: 'invalid_qr' })
+      return
+    }
+    return verifyRequest('/staff/attendance/qr', { token })
+  }
+  function submitQr(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const token = new FormData(form).get('token').trim()
+    form.reset()
+    verifyQr(token)
+  }
   if (!data) return <Loading title="Meal Attendance Verification" error={error} refresh={refresh} />
+  const feedback = <>
+    {busy && <p role="status">Verifying attendance…</p>}
+    {error && <p className="staff-error">{error}</p>}
+    {result && <section className={'staff-result ' + (result.result === 'verified' ? 'result-success' : result.result === 'already_verified' ? 'result-neutral' : 'result-error')} role="status">
+      {result.result === 'verified' ? <CheckCircle2 size={22} /> : <AlertCircle size={22} />}
+      <div><h2>{results[result.result][0]}</h2>{result.customer_name && <p>{result.customer_name} · {result.reference} · {result.plan_name} · {formatDate(result.service_date)}</p>}
+        <p>{results[result.result][1]}</p></div></section>}
+  </>
   return <StaffShell staff={data.staff}><div><h1>Meal Attendance Verification</h1>
     <p>Verify customer meal eligibility at the dining counter. Attendance never deducts another meal credit.</p></div>
-    <section className="staff-panel"><form onSubmit={verify} onChange={() => setResult(null)}>
+    <section className="staff-panel"><h2>Quick QR attendance</h2>
+      <p>Scan the customer's attendance QR and confirm their identity in person.</p>
+      <AttendanceScanner onScan={verifyQr} busy={busy} />
+      <form className="staff-qr-input" onSubmit={submitQr}>
+        <label>QR scanner input<input name="token" type="password" required maxLength={48} autoComplete="off" placeholder="Scan or paste attendance QR" disabled={busy} /></label>
+        <button className="action-outline" disabled={busy}>Verify QR</button>
+      </form>
+    </section>
+    {source === 'qr' && feedback}
+    <section className="staff-panel"><h2>Manual booking verification</h2><form onSubmit={verify} onChange={() => setResult(null)}>
       <div className="staff-form-grid">
         <label>Customer name or phone<input name="customer" required maxLength={120} placeholder="Customer name or mobile" disabled={busy} /></label>
         <label>Booking code<input name="booking_code" required placeholder="MN-123" pattern="[Mm][Nn]-[1-9][0-9]{0,9}" disabled={busy} /></label>
@@ -143,12 +189,8 @@ export function AttendanceVerification() {
       </div>
       <p>Confirm the customer's identity in person before recording attendance.</p>
       <button className="action-primary" disabled={busy}>{busy ? 'Verifying…' : 'Verify Attendance'}</button>
-      {error && <p className="staff-error" role="alert">{error}</p>}
     </form></section>
-    {result && <section className={'staff-result ' + (result.result === 'verified' ? 'result-success' : result.result === 'already_verified' ? 'result-neutral' : 'result-error')} role="status">
-      {result.result === 'verified' ? <CheckCircle2 size={22} /> : <AlertCircle size={22} />}
-      <div><h2>{results[result.result][0]}</h2>{result.customer_name && <p>{result.customer_name} · {result.reference} · {result.plan_name} · {formatDate(result.service_date)}</p>}
-        <p>{results[result.result][1]}</p></div></section>}
+    {source === 'manual' && feedback}
   </StaffShell>
 }
 
@@ -163,7 +205,6 @@ export function Handover() {
   async function perform(order, action) {
     setBusy(order.reference)
     setError('')
-    setNotice('')
     try {
       const { data: result } = await api.post('/staff/handover/' + order.kind + '/' + order.id, {
         action, pickup_code: action === 'pickup' ? codes[order.reference] || '' : '',

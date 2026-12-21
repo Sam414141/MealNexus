@@ -38,6 +38,8 @@
 - Meal timing policy (feature/meal-timings): effective-dated admin lunch schedules, two-hour cutoff and one-hour reminder. All 29 backend tests (including migration/concurrent PostgreSQL scheduling), 30 frontend route tests, build, audit and admin/customer preview passed. After approved, verified local backup and migration 0011, six open bookings updated and existing records preserved; nine targeted tests, admin timing endpoints and database health 200 passed.
 - Meal timings security checks: Gitleaks, private credential checks, Trivy npm scan, npm audit, Python OSV and pip check passed. Native Semgrep timed out; both independent rule checks found zero issues. Private ENV files and backup excluded.
 
+- QR attendance (feature/qr-attendance): customer QR generation, staff camera/scanner verification with manual fallback, and responsive staff sidebar. Migration 0012 applied locally with approval; API database health 200. All 62 automated tests, including isolated PostgreSQL concurrency tests, and desktop/tablet/phone browser checks passed. Physical camera scanning remains to be checked on a device.
+
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.
@@ -46,7 +48,7 @@
 - Worker starts prospectively and settles existing due bookings on restart. Unrecorded past meals receive no automatic debit.
 - Customer sees own data. Admin provisioning is separate. Administrators can deactivate customers/staff and revoke sessions; admin accounts are protected. Plan edits apply to new purchases only.
 - Regular food orders use published prices and immutable receipt lines, with independent payment confirmation. Subscription service preferences, delivery and order timing policies remain provisional.
-- Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. Kitchen progress and handover are separate from attendance and billing. Tiffin assignment/eligibility remains under review; delivery problems preserve the recorded debit.
+- Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. QR passes are hashed, session-bound and expire within two minutes; QR and manual verification share the same attendance record. Kitchen progress and handover are separate from attendance and billing. Tiffin assignment/eligibility remains under review; delivery problems preserve the recorded debit.
 
 - Stock edits record quantities, thresholds, reasons and administrators; automatic ingredient deductions await recipe rules. Report revenue counts confirmed receipts only. Admins schedule future lunch timings with a preserved schedule history.
 

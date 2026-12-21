@@ -21,6 +21,7 @@ from test_final_integration import (
 )
 from test_email_notifications import test_email_preferences_and_delivery as email_workflow
 from test_meal_timings import test_finalized_timing_workflow as timing_workflow
+from test_qr_attendance import test_qr_attendance_workflow as qr_workflow
 from app.timings import IST
 
 
@@ -56,7 +57,7 @@ def postgres_engine(monkeypatch):
         command.downgrade(config, "0008_admin_controls")
         command.upgrade(config, "head")
         with isolated.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0011_meal_timings"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0012_attendance_qr"
             assert connection.scalar(text("SELECT is_active FROM customers WHERE email='legacy@example.test'"))
         command.downgrade(config, "0009_customer_completion")
         command.upgrade(config, "head")
@@ -85,6 +86,10 @@ def test_email_workflow_postgresql(postgres_engine, monkeypatch):
 
 def test_timing_workflow_postgresql(postgres_engine, monkeypatch):
     timing_workflow(postgres_engine, monkeypatch)
+
+
+def test_qr_workflow_postgresql(postgres_engine, monkeypatch):
+    qr_workflow(postgres_engine, monkeypatch)
 
 
 def test_legacy_timing_migration_postgresql(postgres_engine):

@@ -2,19 +2,16 @@
 .staff-portal h1,.staff-portal h2 { font:400 26px/1.25 Alata,sans-serif; margin:0; }
 .staff-portal h2 { font-size:18px; }
 .staff-portal p { margin:6px 0 0; color:#404943; }
-.staff-header { padding:12px 24px; border-bottom:1px solid #c0c9c2; background:white; display:flex; justify-content:space-between; align-items:center; gap:12px; }
-.staff-header .portal-brand small { display:block; font:12px/16px 'Instrument Sans',sans-serif; }
-.staff-header nav { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
-.staff-header nav a,.staff-header nav button { color:#191c1b; font:inherit; padding:9px 12px; border:0; background:white; border-radius:7px; text-decoration:none; cursor:var(--fork-cursor),pointer; }
-.staff-header nav a[aria-current=page] { background:#dce5dd; color:#04442f; }
-.staff-main { width:min(900px,100%); margin:0 auto; padding:20px 20px 36px; display:grid; gap:16px; }
-.staff-name { color:#59665d; }
+.staff-main { width:100%; min-width:0; margin:0; padding:24px; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:16px; }
+.staff-sidebar .staff-identity { display:grid; gap:12px; }
+.staff-sidebar .staff-identity button { margin:0; }
+.staff-heading button,.staff-order-action button { margin:0; }
 .staff-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
 .staff-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-.staff-stats section,.staff-panel { padding:18px; border:1px solid #c0c9c2; background:white; border-radius:12px; min-width:0; }
+.staff-portal .staff-stats section,.staff-portal .staff-panel { padding:18px; border:1px solid #c0c9c2; background:white; border-radius:12px; min-width:0; }
 .staff-stats strong { display:block; font:30px/1.2 Alata,sans-serif; color:#04442f; margin-top:6px; }
 .staff-stats .staff-forecast { background:#eef2ed; border-style:dashed; }
-.staff-warning,.staff-result { padding:13px; border:1px solid #d9caa7; border-radius:10px; background:#fff0ce; color:#775008; display:flex; align-items:flex-start; gap:10px; }
+.staff-warning,.staff-portal .staff-result { padding:13px; border:1px solid #d9caa7; border-radius:10px; background:#fff0ce; color:#775008; display:flex; align-items:flex-start; gap:10px; }
 .staff-warning svg,.staff-result svg { flex-shrink:0; }
 .staff-result.result-success { background:#dcece1; border-color:#c3dac9; color:#174b31; }
 .staff-result.result-error { background:#fae7e2; color:#8b3024; border-color:#e9bdb4; }
@@ -38,12 +35,23 @@
 .staff-account-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .staff-account-form label { display:grid; gap:6px; }
 .staff-account-form input { border:1px solid #c0c9c2; padding:10px; border-radius:8px; min-width:0; font:inherit; }
+.staff-scanner { display:grid; gap:12px; justify-items:start; margin:12px 0; }
+.staff-camera-button { display:inline-flex; align-items:center; gap:8px; margin:0; }
+.staff-camera-preview { width:min(100%, 420px); }
+.staff-camera-preview video { display:block; width:100%; max-height:280px; border-radius:8px; object-fit:contain; background:#191c1b; }
+.staff-qr-input { display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; }
+.staff-qr-input label { flex:1; min-width:0; }
+.staff-qr-input button { margin:0; }
+@media(max-width:900px) {
+  .staff-sidebar .staff-identity { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; margin:0; padding:8px; }
+}
 @media(max-width:580px) {
   .staff-main { padding:12px; gap:12px; }
-  .staff-header { padding:12px; }
-  .staff-header nav { gap:2px; }
-  .staff-header nav a,.staff-header nav button { padding:8px; font-size:12px; }
-  .staff-stats section,.staff-panel { padding:12px; }
+  .staff-sidebar nav { gap:2px; }
+  .staff-sidebar nav a { padding:8px; font-size:12px; }
+  .staff-portal .staff-stats section,.staff-portal .staff-panel { padding:12px; }
   .staff-form-grid,.staff-account-form { grid-template-columns:1fr; }
+  .staff-qr-input { align-items:stretch; }
+  .staff-qr-input label { flex-basis:100%; }
   .staff-orders li { align-items:flex-start; flex-direction:column; }
 }
