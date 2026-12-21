@@ -46,6 +46,8 @@
 - Menu photos: optional JPEG, PNG or WebP uploads, validated and resized on the server, with immutable photo references in published menus. Migration 0015 applied locally with approval and verified backup; existing records preserved. API upload and responsive rendering passed; browser file-picker automation timed out. Pre-push: 37 backend tests, 32 frontend tests, build, governance, Gitleaks, Trivy npm, npm audit, Python OSV and pip check passed. Native Semgrep stalled; independent local rule checks found zero issues across 89 source files.
 - Sign-in and registration share the Annapurna Mess thali artwork, alongside the form on desktop and behind it on phones. Responsive browser checks, build, final Gitleaks and Trivy scans passed; both local Semgrep rules independently reviewed across 90 files with zero issues.
 
+- Cursor: slender silver four-tine fork. Frontend tests (32), build, Gitleaks, Trivy npm and npm audit passed; Semgrep produced no report, independent rule search found zero matches.
+
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.
