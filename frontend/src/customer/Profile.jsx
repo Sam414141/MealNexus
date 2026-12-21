@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToast, useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, authError, roleHome } from '../api/client'
 import usePortalData from '../api/usePortalData'
@@ -8,7 +9,8 @@ import './profile.css'
 
 export function PasswordForm() {
   const navigate = useNavigate()
-  const [error, setError] = useState('')
+  const { clear } = useToast()
+  const [error, setError] = useToastState()
   const [busy, setBusy] = useState(false)
   async function submit(event) {
     event.preventDefault()
@@ -21,6 +23,7 @@ export function PasswordForm() {
     setError('')
     try {
       await api.post('/auth/password', { current_password: fields.get('current_password'), new_password: fields.get('new_password') })
+      clear()
       navigate('/signin', { replace: true, state: { notice: 'Password updated. Sign in again with your new password.' } })
     } catch (err) { setError(authError(err)) } finally { setBusy(false) }
   }
@@ -28,7 +31,7 @@ export function PasswordForm() {
     <label>Current Password<input type="password" name="current_password" required maxLength={128} autoComplete="current-password" /></label>
     <label>New Password<input type="password" name="new_password" required minLength={8} maxLength={128} autoComplete="new-password" placeholder="At least 8 characters" /></label>
     <label>Confirm New Password<input type="password" name="confirm" required minLength={8} maxLength={128} autoComplete="new-password" placeholder="Re-enter new password" /></label>
-    {error && <p role="alert" className="profile-error">{error}</p>}
+    {error && <p className="profile-error">{error}</p>}
     <button className="action-outline" disabled={busy}>{busy ? 'Updating…' : 'Update Password'}</button>
     <p>Updating your password signs you out of all devices.</p>
   </form>
@@ -37,25 +40,23 @@ export function PasswordForm() {
 
 function EmailPreferences({ customer, setData }) {
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
-  const [error, setError] = useState('')
+  const showNotice = useToastMessage()
+  const [error, setError] = useToastState()
   async function requestVerification() {
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await api.post('/customer/email/verify-request')
-      setNotice('Check your registered email for the verification link.')
+      showNotice('Check your registered email for the verification link.')
     } catch (err) { setError(authError(err)) } finally { setBusy(false) }
   }
   async function changePreference() {
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       const { data } = await api.post('/customer/email/preferences', { enabled: !customer.email_notifications_enabled })
       setData(current => ({ ...current, customer: { ...current.customer, ...data } }))
-      setNotice(data.email_notifications_enabled ? 'Email alerts enabled.' : 'Email alerts disabled.')
+      showNotice(data.email_notifications_enabled ? 'Email alerts enabled.' : 'Email alerts disabled.')
     } catch (err) { setError(authError(err)) } finally { setBusy(false) }
   }
   return <section className="email-preferences">
@@ -73,7 +74,7 @@ function EmailPreferences({ customer, setData }) {
         onClick={changePreference}>{customer.email_notifications_enabled ? 'Disable email alerts' : 'Enable email alerts'}</button>
       {!customer.smtp_available && <p>Email delivery is currently unavailable. In-app notifications continue to work.</p>}
       {customer.smtp_available && !customer.email_notifications_available && <p>The email notification service is currently unavailable.</p>}
-      {notice && <p role="status">{notice}</p>}{error && <p className="profile-error" role="alert">{error}</p>}
+      {error && <p className="profile-error">{error}</p>}
     </div>
   </section>
 }
@@ -82,18 +83,17 @@ export default function Profile() {
   const { data, setData, error, setError, handleError, refresh } = usePortalData('/customer/profile')
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   async function save(event) {
     event.preventDefault()
     const form = event.currentTarget
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       const result = await api.post('/customer/profile', Object.fromEntries(new FormData(form)))
       setData(result.data)
       form.elements.current_password.value = ''
-      setNotice('Profile details saved.')
+      showNotice('Profile details saved.')
     } catch (err) { handleError(err) } finally { setBusy(false) }
   }
   async function signOut() {
@@ -120,8 +120,7 @@ export default function Profile() {
             <label>PIN Code<input name="delivery_pincode" defaultValue={customer.delivery_pincode || ''} maxLength={6} pattern="[1-9][0-9]{5}" inputMode="numeric" autoComplete="postal-code" /></label></div>
           <p>Tiffin delivery is available in PIN codes approved by the mess. Changes to your profile apply to new delivery selections.</p>
           <label>Current Password to save profile<input name="current_password" required type="password" maxLength={128} autoComplete="current-password" /></label>
-          {error && <p className="profile-error" role="alert">{error}</p>}
-          {notice && <p role="status">{notice}</p>}
+          {error && <p className="profile-error">{error}</p>}
           <button className="action-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Profile Details'}</button>
         </form></section>
         <div className="profile-side"><section><h2>Change Password</h2><PasswordForm /></section>

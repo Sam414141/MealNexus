@@ -23,9 +23,11 @@ import TimingsAdmin from './admin/TimingsAdmin'
 import DeliveryAdmin from './admin/DeliveryAdmin'
 import InventoryAdmin from './admin/InventoryAdmin'
 import ReportsAdmin from './admin/ReportsAdmin'
+import { ToastProvider } from './feedback/ToastProvider'
+import CustomerNotificationToasts from './feedback/CustomerNotificationToasts'
 
 export default function App() {
-  return <Routes>
+  return <ToastProvider><CustomerNotificationToasts /><Routes>
     <Route path="/" element={<Navigate to="/signin" replace />} />
     <Route path="/signin" element={<CustomerSignIn />} />
     <Route path="/forgot-password" element={<PasswordRecovery key="forgot" />} />
@@ -58,5 +60,5 @@ export default function App() {
     <Route path="/staff/attendance" element={<AttendanceVerification />} />
     <Route path="/staff/handover" element={<Handover />} />
     <Route path="*" element={<main><h1>Page not found</h1><Link to="/signin">Go to sign in</Link></main>} />
-  </Routes>
+  </Routes></ToastProvider>
 }

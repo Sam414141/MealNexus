@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from '../customer/subscriptionUtils'
@@ -18,7 +19,7 @@ export function MenuAdmin() {
   const [editing, setEditing] = useState(null)
   const [draft, setDraft] = useState(blankItem)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   const serviceDate = data?.service_date || date
 
   useEffect(() => {
@@ -32,7 +33,6 @@ export function MenuAdmin() {
     setEditing(item?.id || 'new')
     setDraft(item ? { name: item.name, description: item.description, category: item.category,
       price_rupees: String(item.price_rupees), subscription_lunch: item.subscription_lunch } : blankItem)
-    setNotice('')
     setError('')
   }
 
@@ -46,7 +46,7 @@ export function MenuAdmin() {
       setData(current => ({ ...current, catalog: editing === 'new' ? [...current.catalog, saved] :
         current.catalog.map(item => item.id === saved.id ? saved : item) }))
       setEditing(null)
-      setNotice('Food item saved.')
+      showNotice('Food item saved.')
     } catch (err) {
       handleError(err)
     } finally {
@@ -57,13 +57,12 @@ export function MenuAdmin() {
   async function publish() {
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       const { data: result } = await api.post('/admin/menu/publish', {
         service_date: data.service_date, item_ids: selected, unavailable_ids: unavailable,
       })
       setData(current => ({ ...current, published: true, items: result.items }))
-      setNotice('Daily menu published.')
+      showNotice('Daily menu published.')
     } catch (err) {
       handleError(err)
     } finally {
@@ -104,12 +103,12 @@ export function MenuAdmin() {
       </section><section className="food-publish"><h2>Daily menu preview</h2>
         <span className={'payment-status ' + (data.published ? 'paid' : 'pending')}>{data.published ? 'Published' : 'Unpublished'}</span>
         <label>Target date<input type="date" value={data.service_date} min={data.today} disabled={busy} onChange={e => {
-          if (e.target.value) { setDate(e.target.value); setNotice(''); setEditing(null) }
+          if (e.target.value) { setDate(e.target.value); setEditing(null) }
         }} /></label>
         <p>{selected.length} selected · {selected.length - unavailable.length} available</p>
         <button className="action-primary" disabled={busy || !selected.length || data.service_date < data.today} onClick={publish}>
           {data.published ? 'Update / Republish Daily Menu' : 'Publish Daily Menu'}</button>
-        {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="checkout-error">{error}</p>}
+        {error && <p className="checkout-error">{error}</p>}
       </section></div>
     </main>
   </div>
@@ -119,7 +118,7 @@ export function RegularOrdersAdmin() {
   const { data, error, handleError, refresh } = usePortalData('/admin/food-orders', 'admin')
   const [selected, setSelected] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   const [filter, setFilter] = useState('all')
 
   async function confirm() {
@@ -127,7 +126,7 @@ export function RegularOrdersAdmin() {
     try {
       await api.post('/admin/food-orders/' + selected.id + '/confirm')
       setSelected(null)
-      setNotice('Counter payment confirmed.')
+      showNotice('Counter payment confirmed.')
       refresh()
     } catch (err) {
       handleError(err)
@@ -143,7 +142,7 @@ export function RegularOrdersAdmin() {
     <main className="portal-main food-portal"><header><h1>Regular food orders</h1><p>Review orders and confirm counter receipts after payment.</p></header>
       <section><div className="payment-heading"><h2>Regular orders</h2><label>Payment status<select value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="all">All orders</option><option value="paid">Paid</option><option value="pending">Pending</option></select></label></div>
-        {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+        {error && <p className="inline-error">{error}</p>}
         {visible.length ? <div className="payment-table-wrap"><table className="payment-table"><thead><tr><th>Reference</th><th>Customer</th><th>Items</th><th>Service</th><th>Total</th><th>Payment</th><th>Action</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.id}><td>ORD-{row.id} · {formatDate(row.service_date)}</td><td>{row.customer_name}</td>
             <td>{row.lines.map(line => line.name + ' × ' + line.quantity).join(', ')}{row.instructions && <p>{row.instructions}</p>}</td>

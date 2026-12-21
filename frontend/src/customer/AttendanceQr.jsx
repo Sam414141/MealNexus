@@ -1,27 +1,28 @@
 import { useEffect, useState } from 'react'
+import { useToast, useToastState } from '../feedback/ToastProvider'
 import { QrCode } from 'lucide-react'
-import qrcode from 'qrcode-generator'
 import { api, authError } from '../api/client'
 import './attendance-qr.css'
 
 export default function AttendanceQr({ meal }) {
+  const { notify } = useToast()
   const [pass, setPass] = useState(null)
   const [remaining, setRemaining] = useState(0)
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useToastState()
 
   useEffect(() => {
     if (!pass) return
     const tick = () => {
       const seconds = Math.max(0, Math.ceil((pass.expiresAt - Date.now()) / 1000))
       setRemaining(seconds)
-      if (!seconds) { setExpired(true); setPass(null) }
+      if (!seconds) { setExpired(true); setPass(null); notify('Attendance QR expired.', 'warning', 'Generate another code.') }
     }
     tick()
     const timer = setInterval(tick, 1000)
     return () => clearInterval(timer)
-  }, [pass])
+  }, [pass, notify])
 
   async function showQr() {
     setBusy(true)
@@ -30,6 +31,7 @@ export default function AttendanceQr({ meal }) {
     setPass(null)
     try {
       const bookingId = meal.booking_reference.slice(3)
+      const { default: qrcode } = await import('qrcode-generator')
       const { data } = await api.post('/customer/attendance/' + bookingId + '/qr')
       const qr = qrcode(0, 'M')
       qr.addData(data.token)
@@ -52,6 +54,6 @@ export default function AttendanceQr({ meal }) {
     <button type="button" className="action-primary attendance-qr-button" disabled={busy} onClick={showQr}>
       <QrCode size={18} aria-hidden="true" />{busy ? 'Generating…' : pass ? 'Generate new QR' : 'Show attendance QR'}
     </button>
-    {error && <p role="alert" className="checkout-error">{error}</p>}
+    {error && <p className="checkout-error">{error}</p>}
   </div>
 }

@@ -40,6 +40,7 @@
 - QR attendance (feature/qr-attendance): customer QR generation, staff camera/scanner verification with manual fallback, and responsive staff sidebar. Migration 0012 applied locally with approval; API database health 200. All 62 automated tests, including isolated PostgreSQL concurrency tests, and desktop/tablet/phone browser checks passed. Physical camera scanning remains to be checked on a device.
 - Subscription payment rules: unpaid requests moved out of the subscription model, active-plan purchases blocked and concurrent confirmations serialized. With owner approval, backed up local PostgreSQL, removed two verified unpaid records and applied migration 0013; both paid subscriptions and existing bookings preserved. All 63 automated tests, build, npm audit and desktop/tablet/phone browser checks passed.
 - Service preferences: checkout defaults, cutoff-locked daily overrides, free demo tiffin and admin-managed delivery PIN codes. Migration 0014 applied with approval and a verified backup; existing subscriptions, bookings and credits preserved. All 67 automated tests, build, npm audit and responsive checkout/admin/daily preference workflows passed. Configure eligible PIN codes in Delivery Settings.
+- Shared toasts across all workspaces, including new customer notifications, payments and attendance. Login copy simplified and login/registration errors use toast-only feedback. Final checks: 35 backend and 32 frontend tests, build, responsive workflows, Gitleaks, Semgrep (72 files), Trivy npm, npm audit, Python OSV and pip check passed.
 
 ## Key rules
 

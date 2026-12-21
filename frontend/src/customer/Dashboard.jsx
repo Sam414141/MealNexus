@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToast, useToastState } from '../feedback/ToastProvider'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
 import CustomerSidebar from './CustomerSidebar'
@@ -18,6 +19,7 @@ function inclusiveDays(start, end) {
 
 export default function Dashboard() {
   const navigate = useNavigate()
+  const { notify, clear } = useToast()
   const [customer, setCustomer] = useState(null)
   const [plan, setPlan] = useState(null)
   const [upcoming, setUpcoming] = useState([])
@@ -28,7 +30,7 @@ export default function Dashboard() {
   const [activity, setActivity] = useState([])
   const [notifications, setNotifications] = useState([])
   const [unread, setUnread] = useState(0)
-  const [error, setError] = useState('')
+  const [error, setError] = useToastState()
   const [attempt, setAttempt] = useState(0)
   const [signingOut, setSigningOut] = useState(false)
   useEffect(() => {
@@ -59,6 +61,8 @@ export default function Dashboard() {
     setSigningOut(true)
     try {
       await api.post('/auth/signout')
+      clear()
+      notify('Signed out successfully.', 'info')
       navigate('/signin', { replace: true })
     } catch (err) {
       setError(authError(err))
@@ -112,7 +116,7 @@ export default function Dashboard() {
         <section id="account"><h2>My account</h2><p>{customer.full_name}</p>
           <p><Link to="/customer/profile">Manage profile</Link></p>
           <button onClick={signOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
-          {error && <p role="alert">{error}</p>}</section>
+          {error && <p className="inline-error">{error}</p>}</section>
       </div>
       {plan && todayMeal && <section><h2>Today's meal</h2>
         <p>{serviceModeLabels[todayMeal.service_mode]} · {mealLabels[todayMeal.status]}</p>

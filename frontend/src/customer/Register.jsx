@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToast } from '../feedback/ToastProvider'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, authError } from '../api/client'
 import utensils from '../signin/assets/utensils.svg'
@@ -8,18 +9,17 @@ import './customer.css'
 export default function Register() {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const { notify } = useToast()
 
   async function submit(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const password = fields.get('password')
     if (password !== fields.get('confirmation')) {
-      setError('Your passwords do not match.')
+      notify('Your passwords do not match.', 'error')
       return
     }
     setBusy(true)
-    setError('')
     try {
       await api.post('/auth/register', {
         full_name: fields.get('full_name'), email: fields.get('email'),
@@ -27,7 +27,7 @@ export default function Register() {
       })
       navigate('/signin', { replace: true, state: { registered: true } })
     } catch (err) {
-      setError(authError(err))
+      notify(authError(err), 'error')
     } finally {
       setBusy(false)
     }
@@ -40,7 +40,8 @@ export default function Register() {
       <p>Join MealNexus for prepaid lunch subscriptions and daily menus</p>
     </div>
     <section className="signin-card" aria-label="Customer registration">
-      <form method="post" onSubmit={submit} onChange={() => setError('')}>
+      <form method="post" onSubmit={submit} data-toast-validation="custom"
+        onInvalid={event => { event.preventDefault(); notify('Complete all required registration fields with valid details.', 'error') }}>
         <label className="signin-field">Full Name
           <input name="full_name" autoComplete="name" placeholder="Kavita Deshpande" maxLength="120" required />
         </label>
@@ -60,7 +61,6 @@ export default function Register() {
           </label>
         </div>
         <button className="signin-submit" disabled={busy}>{busy ? 'Creating account…' : 'Create Account'}</button>
-        {error && <p role="alert">{error}</p>}
       </form>
     </section>
     <p className="signin-footer">Already have an account? <Link to="/signin">Sign In</Link></p>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { CalendarDays, ChevronLeft, ChevronRight, Info, Utensils } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
@@ -35,8 +36,8 @@ export default function MealCalendar() {
   const [month, setMonth] = useState('')
   const [selected, setSelected] = useState('')
   const [rangeEnd, setRangeEnd] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [error, setError] = useToastState()
+  const showNotice = useToastMessage()
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
 
@@ -81,12 +82,11 @@ export default function MealCalendar() {
     event.preventDefault()
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       const { data: result } = await api.post('/customer/calendar/' + plan.id + '/skip', {
         starts_on: selected, ends_on: rangeEnd,
       })
-      setNotice(result.skipped ? 'Skip recorded. Your eligible credits are preserved.' : 'This skip is already recorded.')
+      showNotice(result.skipped ? 'Skip recorded. Your eligible credits are preserved.' : 'This skip is already recorded.')
       setRevision(value => value + 1)
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
@@ -130,7 +130,7 @@ export default function MealCalendar() {
           <section><label htmlFor="calendar-plan">Meal subscription</label>
             <select id="calendar-plan" value={plan.id} disabled={busy} onChange={event => {
               choosePlan(data.subscriptions.find(item => item.id === Number(event.target.value)), data.today)
-              setError(''); setNotice('')
+              setError('')
             }}>{data.subscriptions.map(item => <option key={item.id} value={item.id}>
               {item.plan_name} · {formatDate(item.starts_on)}</option>)}</select></section>
           <section><Utensils size={20} /><h2>Remaining Credits</h2><strong>{plan.remaining_credits} / {plan.credits}</strong></section>
@@ -151,7 +151,7 @@ export default function MealCalendar() {
                 return <button type="button" key={date} disabled={!meal || !withinMonth || busy}
                   className={'calendar-day ' + (withinMonth && meal ? meal.status : 'outside')}
                   aria-pressed={selected === date} aria-label={formatDate(date) + (meal ? ', ' + mealLabels[meal.status] : ', outside plan')}
-                  onClick={() => { setSelected(date); setRangeEnd(date); setError(''); setNotice('') }}>
+                  onClick={() => { setSelected(date); setRangeEnd(date); setError('') }}>
                   <strong>{Number(date.slice(-2))}</strong>
                   {withinMonth && meal && <small aria-hidden="true">
                     <span className="calendar-status-full">{mealLabels[meal.status]}</span>
@@ -181,8 +181,7 @@ export default function MealCalendar() {
                 {!chosen.can_skip && <p>{chosen.status === 'skipped' ? 'Skip already recorded.' : 'This date is unavailable for skipping.'}</p>}
               </form>
             </>}
-            {error && <p role="alert" className="checkout-error">{error}</p>}
-            {notice && <p role="status">{notice}</p>}
+            {error && <p className="checkout-error">{error}</p>}
           </section>
         </div>
         <section><h2>Skip history</h2>{history.length ? <div className="payment-table-wrap">

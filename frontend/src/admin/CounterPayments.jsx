@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { rupees } from '../customer/subscriptionUtils'
@@ -11,7 +12,7 @@ export default function CounterPayments() {
   const [filter, setFilter] = useState('all')
   const [selected, setSelected] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   async function confirmPayment() {
     setBusy(true)
     setError('')
@@ -19,7 +20,7 @@ export default function CounterPayments() {
       const path = selected.kind === 'subscription_request' ? '/admin/counter-payments/' : '/admin/food-orders/'
       await api.post(path + selected.id + '/confirm')
       setSelected(null)
-      setNotice('Counter payment confirmed.')
+      showNotice('Counter payment confirmed.')
       refresh()
     } catch (err) { handleError(err) } finally { setBusy(false) }
   }
@@ -27,7 +28,6 @@ export default function CounterPayments() {
   return <AdminShell {...state} title={data ? 'Payments, Inventory & Reports' : 'Counter payments'}
     subtitle="Review subscription and regular-order payments, ingredient stock levels and operational summaries.">
     <AdminTabs />
-    {notice && <p role="status">{notice}</p>}
     <section><PanelHeading title="Recent Transactions"><div className="admin-actions">
       <MonthFilter value={month} setValue={value => { setSelected(null); setMonth(value) }} fallback={data?.month} />
       <label>Status<select value={filter} onChange={event => { setSelected(null); setFilter(event.target.value) }}>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { CalendarCheck, CalendarClock, Check, Clock3, Info, Monitor } from 'lucide-react'
 import CustomerSidebar from './CustomerSidebar'
@@ -18,8 +19,8 @@ export default function MealPlans() {
   const { data, error, refresh } = useMealPlans()
   const navigate = useNavigate()
   const location = useLocation()
-  const [notice, setNotice] = useState(location.state?.notice || '')
-  const [paymentError, setPaymentError] = useState('')
+  const showNotice = useToastMessage('success', location.state?.notice || '', location.state?.noticeTone || 'success')
+  const [paymentError, setPaymentError] = useToastState()
   const [busy, setBusy] = useState(false)
 
   async function resumePayment(item) {
@@ -28,10 +29,10 @@ export default function MealPlans() {
     try {
       const { data: result } = await api.post('/customer/subscriptions/' + item.id + '/resume-payment', {}, { timeout: 60000 })
       const verified = result.checkout ? await payWithRazorpay(result) : result
-      if (verified?.confirmed_at) setNotice('Test payment confirmed.')
+      if (verified?.confirmed_at) showNotice('Test payment confirmed.')
       else if (verified?.status === 'payment_review') setPaymentError('Payment captured. Contact the mess administrator to review the payment request.')
-      else if (result.checkout) setNotice('Checkout closed. You can resume payment later.')
-      else setNotice('Payment window has closed. Any captured payment will be reconciled when you check again.')
+      else if (result.checkout) showNotice('Checkout closed. You can resume payment later.', 'info')
+      else showNotice('Payment window has closed. Any captured payment will be reconciled when you check again.', 'warning')
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
       else if (err.response?.status === 403) redirectForbidden(navigate)
@@ -100,7 +101,6 @@ export default function MealPlans() {
         </section>
         <section className="subscription-history">
           <h2>My subscriptions</h2>
-          {notice && <p role="status">{notice}</p>}
           {(error || paymentError) && <p className="checkout-error">{paymentError || error}</p>}
           {data.subscriptions.length === 0 ? <p>No subscriptions yet.</p> :
             <ul className="subscription-list">

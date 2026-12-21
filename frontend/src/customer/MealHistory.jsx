@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { useLocation } from 'react-router-dom'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
@@ -14,7 +15,7 @@ export default function MealHistory() {
   const { data, error, setError, handleError, refresh } = usePortalData('/customer/history')
   const [range, setRange] = useState('30')
   const [status, setStatus] = useState('all')
-  const [notice, setNotice] = useState(location.state?.notice || '')
+  const showNotice = useToastMessage('success', location.state?.notice || '', location.state?.noticeTone || 'success')
   const [busy, setBusy] = useState(null)
   const earliest = data && range !== 'all' ? addDays(data.today, -Number(range) + 1) : ''
   const meals = data?.meals.filter(row => (!earliest || row.date >= earliest) && (status === 'all' || row.status === status)) || []
@@ -23,14 +24,13 @@ export default function MealHistory() {
   async function resume(order) {
     setBusy(order.id)
     setError('')
-    setNotice('')
     try {
       const { data: resumed } = await api.post('/customer/orders/' + order.id + '/resume-payment', {}, { timeout: 45000 })
-      if (resumed.payment_status === 'paid') setNotice('Payment confirmed.')
+      if (resumed.payment_status === 'paid') showNotice('Payment confirmed.')
       else if (resumed.checkout) {
         const result = await payWithRazorpay(resumed, 'orders')
-        setNotice(result ? 'Test payment confirmed.' : 'Checkout closed.')
-      } else setNotice('The service date has passed. Payment status is pending review.')
+        showNotice(result ? 'Test payment confirmed.' : 'Checkout closed.', result ? 'success' : 'info')
+      } else showNotice('The service date has passed. Payment status is pending review.', 'warning')
       refresh()
     } catch (err) {
       handleError(err)
@@ -55,7 +55,7 @@ export default function MealHistory() {
             <td>{row.credit_delta === -1 ? '−1 credit' : row.corrected ? '0 net' : '0'}</td>
             <td>{row.attendance_verified_at ? 'Verified' : row.handover_status?.replaceAll('_', ' ') || '—'}{row.pickup_code && <small>Pickup code: {row.pickup_code}</small>}</td>
             <td>{row.corrected ? '1 credit restored' : '—'}</td></tr>)}</tbody></table></div> : <p>No subscription records in this range.</p>}</section>
-      <section><h2>Regular paid food orders</h2>{notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+      <section><h2>Regular paid food orders</h2>{error && <p className="inline-error">{error}</p>}
         {!orders.length ? <div className="food-empty">No regular food orders found.</div> : <div className="payment-table-wrap">
           <table className="payment-table"><thead><tr><th>Order &amp; date</th><th>Items</th><th>Fulfillment</th><th>Total</th><th>Payment</th><th>Action</th></tr></thead>
             <tbody>{orders.map(order => <tr key={order.id}><td>ORD-{order.id} · {formatDate(order.service_date)}</td>

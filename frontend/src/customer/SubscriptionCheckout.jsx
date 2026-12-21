@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useToast, useToastState } from '../feedback/ToastProvider'
 import { ArrowLeft, AlertTriangle } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
@@ -10,14 +11,19 @@ import './subscriptions.css'
 
 function CheckoutForm({ data, planKey, plan }) {
   const navigate = useNavigate()
+  const { notify } = useToast()
   const [start, setStart] = useState(data.today)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useToastState()
   const [method, setMethod] = useState(data.razorpay_available ? 'razorpay' : 'counter')
   const [serviceMode, setServiceMode] = useState('dine_in')
   const serviceUnavailable = serviceMode === 'tiffin' && !data.delivery?.eligible
   const end = addDays(start, plan.days - 1)
   const conflict = end && conflictingSubscription(data.subscriptions, start, end)
+  const conflictId = conflict?.id
+  useEffect(() => {
+    if (conflictId) notify('The selected dates overlap a confirmed subscription.', 'warning')
+  }, [conflictId, notify])
 
   async function submit(event) {
     event.preventDefault()
@@ -37,9 +43,10 @@ function CheckoutForm({ data, planKey, plan }) {
         navigate('/customer/plans', { replace: true, state: { notice: verified?.confirmed_at
           ? 'Test payment confirmed.' : verified?.status === 'payment_review'
           ? 'Payment captured. Contact the mess administrator to review the payment request.'
-          : 'Checkout closed. Resume payment from your payment requests.' } })
+          : 'Checkout closed. Resume payment from your payment requests.',
+          noticeTone: verified?.confirmed_at ? 'success' : verified?.status === 'payment_review' ? 'warning' : 'info' } })
       } catch {
-        navigate('/customer/plans', { replace: true, state: { notice: 'Payment could not be verified. Check its status in your payment requests before retrying.' } })
+        navigate('/customer/plans', { replace: true, state: { notice: 'Payment could not be verified. Check its status in your payment requests before retrying.', noticeTone: 'warning' } })
       }
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
@@ -60,7 +67,7 @@ function CheckoutForm({ data, planKey, plan }) {
               onChange={event => { setStart(event.target.value); setError('') }} />
           </label>
           <p>Subscription activates on your selected date after payment confirmation.</p>
-          {conflict && <div className="checkout-warning" role="alert">
+          {conflict && <div className="checkout-warning">
             <AlertTriangle size={20} aria-hidden="true" />
             <div><b>Activation date conflicts with an existing subscription.</b>
               <p>{conflict.plan_name} reserves dates through {formatDate(conflict.ends_on)}. Choose a start date on or after {formatDate(addDays(conflict.ends_on, 1))} and outside any other reserved period.</p></div>
@@ -112,9 +119,16 @@ function CheckoutForm({ data, planKey, plan }) {
 
 export default function SubscriptionCheckout() {
   const { planKey } = useParams()
+  const { notify } = useToast()
   const { data, error } = useMealPlans()
   const plan = data?.plans[planKey]
   const active = data?.subscriptions.find(item => item.status === 'active')
+  const activeId = active?.id
+  const unavailable = !!data && !plan && !active
+  useEffect(() => {
+    if (activeId) notify('You already have an active subscription.', 'warning')
+    else if (unavailable) notify('This meal plan is unavailable.', 'warning')
+  }, [activeId, unavailable, notify])
   return (
     <div className="checkout-page">
       <header className="checkout-header"><Link className="checkout-back" aria-label="Back to meal plans" to="/customer/plans"><ArrowLeft size={20} /></Link>
@@ -122,9 +136,9 @@ export default function SubscriptionCheckout() {
       </header>
       <main className="checkout-main">
         {!data ? <p role="status">{error || 'Loading plan…'}</p> : active
-          ? <p role="alert">You already have an active subscription through {formatDate(active.ends_on)}. You can purchase another after it expires. <Link to="/customer/dashboard">View active plan</Link></p> : plan
+          ? <p>You already have an active subscription through {formatDate(active.ends_on)}. You can purchase another after it expires. <Link to="/customer/dashboard">View active plan</Link></p> : plan
           ? <CheckoutForm key={planKey} data={data} planKey={planKey} plan={plan} />
-          : <p role="alert">This meal plan is unavailable. <Link to="/customer/plans">View meal plans</Link></p>}
+          : <p>This meal plan is unavailable. <Link to="/customer/plans">View meal plans</Link></p>}
       </main>
     </div>
   )

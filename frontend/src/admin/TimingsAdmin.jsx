@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { AdminShell, Tag } from './AdminShared'
@@ -14,7 +15,7 @@ function ScheduleSettings({ data, setData, refresh, handleError, setError }) {
   const [end, setEnd] = useState(data.active_end)
   const [effectiveOn, setEffectiveOn] = useState(data.earliest_effective_on)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   async function save(event) {
     event.preventDefault()
     const schedule = Object.fromEntries(new FormData(event.currentTarget))
@@ -23,13 +24,12 @@ function ScheduleSettings({ data, setData, refresh, handleError, setError }) {
     try {
       const result = await api.post('/admin/timings', schedule)
       setData(result.data)
-      setNotice('Lunch timings scheduled from ' + formatDate(schedule.effective_on) + '.')
+      showNotice('Lunch timings scheduled from ' + formatDate(schedule.effective_on) + '.')
     } catch (err) { handleError(err) } finally { setBusy(false) }
   }
   return <>
     <div className="admin-heading"><Tag tone="paid">Current lunch: {data.active_start} – {data.active_end} IST</Tag>
       <button onClick={refresh} type="button">Refresh schedule</button></div>
-    {notice && <p role="status">{notice}</p>}
     <div className="admin-grid">
       <section><h2>Schedule Service Timings</h2>
         <form className="admin-form" onSubmit={save}>

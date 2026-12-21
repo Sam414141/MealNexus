@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { AdminShell, Table, Tag } from './AdminShared'
@@ -6,7 +7,7 @@ import { AdminShell, Table, Tag } from './AdminShared'
 function DeliverySettings({ data, setData, setError, handleError, refresh }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
 
   async function save(pincode, enabled) {
     setBusy(true)
@@ -15,7 +16,7 @@ function DeliverySettings({ data, setData, setError, handleError, refresh }) {
       const { data: result } = await api.post('/admin/delivery-pincodes', { pincode, enabled })
       setData(result)
       setCode('')
-      setNotice(`${pincode} ${enabled ? 'enabled' : 'disabled'} for new delivery selections.`)
+      showNotice(`${pincode} ${enabled ? 'enabled' : 'disabled'} for new delivery selections.`)
     } catch (err) { handleError(err) } finally { setBusy(false) }
   }
 
@@ -27,7 +28,6 @@ function DeliverySettings({ data, setData, setError, handleError, refresh }) {
           pattern="[1-9][0-9]{5}" maxLength={6} required disabled={busy} /></label>
         <button className="action-primary" disabled={busy || !/^[1-9][0-9]{5}$/.test(code)}>Enable PIN code</button>
       </form>
-      {notice && <p role="status">{notice}</p>}
     </section>
     <section><div className="admin-heading"><h2>Delivery PIN codes</h2><button type="button" disabled={busy} onClick={refresh}>Refresh</button></div>
       <p>Disabling a PIN code prevents new tiffin selections and unpaid checkout confirmations. Confirmed subscription defaults and saved meal selections retain their recorded delivery addresses.</p>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToastState } from '../feedback/ToastProvider'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, authError } from '../api/client'
 import utensils from './assets/utensils.svg'
@@ -10,7 +11,7 @@ export default function EmailVerification() {
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('token') || '')
   const [busy, setBusy] = useState(false)
   const [verified, setVerified] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useToastState('', 'success')
   useEffect(() => {
     if (location.hash) navigate('/verify-email', { replace: true })
   }, [location.hash, navigate])
@@ -22,7 +23,7 @@ export default function EmailVerification() {
       await api.post('/auth/verify-email', { token })
       setVerified(true)
       setNotice('Email verified. You can enable email alerts in Profile.')
-    } catch (err) { setNotice(authError(err)) } finally { setBusy(false) }
+    } catch (err) { setNotice(authError(err), 'error') } finally { setBusy(false) }
   }
 
   return <main className="signin"><div className="signin-panel">
@@ -32,7 +33,7 @@ export default function EmailVerification() {
       <h2>Confirm your email address</h2>
       {token && !verified ? <button className="signin-submit" disabled={busy} onClick={confirm}>{busy ? 'Verifying…' : 'Verify email'}</button> :
         !verified && <p>This verification link is missing its token. Request another link from your profile.</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p className={verified ? '' : 'inline-error'}>{notice}</p>}
       <Link to="/customer/profile">Go to profile</Link>
     </section>
   </div></main>

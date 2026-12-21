@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { useToastState } from '../feedback/ToastProvider'
 import { Camera, CameraOff } from 'lucide-react'
 
 export default function AttendanceScanner({ onScan, busy }) {
   const [scanning, setScanning] = useState(false)
   const [ready, setReady] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useToastState()
   const video = useRef(null)
   const scanState = useRef({ onScan, busy })
   useEffect(() => { scanState.current = { onScan, busy } }, [onScan, busy])
@@ -86,6 +87,6 @@ export default function AttendanceScanner({ onScan, busy }) {
       <video ref={video} muted playsInline aria-label="QR scanner camera preview" />
       <p role="status">{ready ? 'Point the camera at the customer’s QR code.' : 'Starting camera…'}</p>
     </div>}
-    {error && <p role="alert" className="staff-error">{error}</p>}
+    {error && <p className="staff-error">{error}</p>}
   </div>
 }

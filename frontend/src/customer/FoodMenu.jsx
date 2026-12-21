@@ -72,15 +72,18 @@ export default function FoodMenu({ ordering = false }) {
         expected_total_rupees: total, fulfillment, instructions, payment_method: method,
       }, { timeout: 30000 })
       let notice = order.payment_status === 'paid' ? 'Order payment confirmed.' : 'Order submitted. Complete payment from your history.'
+      let noticeTone = order.payment_status === 'paid' ? 'success' : 'info'
       if (order.checkout) {
         try {
           const verified = await payWithRazorpay(order, 'orders')
           notice = verified ? 'Test payment confirmed.' : 'Checkout closed. Resume from your order history.'
+          noticeTone = verified ? 'success' : 'info'
         } catch {
           notice = 'Payment needs verification. Check your order history before paying again.'
+          noticeTone = 'warning'
         }
       }
-      navigate('/customer/history', { state: { notice } })
+      navigate('/customer/history', { state: { notice, noticeTone } })
     } catch (err) {
       handleError(err)
     } finally {
@@ -131,7 +134,7 @@ export default function FoodMenu({ ordering = false }) {
                 <option value="counter">Pay at mess counter</option><option value="razorpay" disabled={!data.razorpay_available}>Razorpay Test Mode</option></select></label>
               <div className="food-total"><b>Total payable</b><strong>{rupees(total)}</strong></div>
               <button className="action-primary" disabled={busy || !validCart || (method === 'razorpay' && !data.razorpay_available)}>{busy ? 'Processing…' : 'Place regular order'}</button>
-              {error && <p role="alert" className="checkout-error">{error} <button type="button" disabled={busy} onClick={refresh}>Refresh menu</button></p>}
+              {error && <p className="checkout-error">{error} <button type="button" disabled={busy} onClick={refresh}>Refresh menu</button></p>}
             </form>
           </section>}
         </div>

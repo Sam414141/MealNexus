@@ -58,14 +58,7 @@
 .signin-remember input:checked { background: var(--green) url('./assets/check.svg') center / 16px 16px no-repeat; border-color: var(--green); }
 .signin button { font-family: inherit; cursor: var(--fork-cursor), pointer; }
 .signin-submit { color: white; background: var(--green); border: 0; border-radius: 8px; padding: 10px 16px; font-size: 14px; line-height: 20px; font-weight: 500; }
-.signin-info { border-top: 1px solid var(--border); padding-top: 16px; display: grid; gap: 8px; justify-items: start; }
 .signin-link { padding: 0; background: transparent; color: var(--green); border: 0; font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: .2px; }
 .signin-footer a { text-decoration: none; }
 .signin-link:hover, .signin-footer a:hover { text-decoration: underline; }
 .signin :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.signin-notice { color: var(--secondary); }
-.signin-notice:empty { display: none; }
-.signin-error { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px;
-  color: #a02e23; background: #fff3f0; border: 1px solid #e6b4ae; border-radius: 8px;
-  font-size: 13px; line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
-.signin-error svg { flex-shrink: 0; margin-top: 1px; }

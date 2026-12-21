@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { AdminShell, Table, Tag } from './AdminShared'
@@ -11,16 +12,15 @@ export default function StaffAccounts() {
   const [editing, setEditing] = useState(null)
   const [statusTarget, setStatusTarget] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   async function save(event) {
     event.preventDefault()
     const fields = Object.fromEntries(new FormData(event.currentTarget))
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await api.post(editing.id ? '/admin/users/' + editing.id : '/admin/staff', fields)
-      setNotice(editing.id ? 'Account details saved.' : 'Staff account created.')
+      showNotice(editing.id ? 'Account details saved.' : 'Staff account created.')
       setEditing(null)
       refresh()
     } catch (err) {
@@ -32,7 +32,7 @@ export default function StaffAccounts() {
     setError('')
     try {
       await api.post('/admin/users/' + statusTarget.id + '/status', { active: !statusTarget.active })
-      setNotice(statusTarget.active ? 'Account deactivated and sessions revoked.' : 'Account reactivated.')
+      showNotice(statusTarget.active ? 'Account deactivated and sessions revoked.' : 'Account reactivated.')
       setStatusTarget(null)
       refresh()
     } catch (err) { handleError(err) } finally { setBusy(false) }
@@ -42,7 +42,6 @@ export default function StaffAccounts() {
   return <AdminShell {...state} title="User & Staff Management"
     subtitle="Manage customer, staff and administrator accounts. Create staff accounts and control access."
     action={<button className="action-primary" onClick={() => setEditing({})}>Create Staff Account</button>}>
-    {notice && <p role="status">{notice}</p>}
     {editing && <section><h2>{editing.id ? 'Edit account' : 'Create staff account'}</h2>
       <form className="admin-form" key={editing.id || 'new'} onSubmit={save}>
         <label>Full name<input name="full_name" required maxLength={120} defaultValue={editing.full_name} /></label>

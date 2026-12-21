@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useToast, useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, ClipboardCheck, PackageCheck, Utensils } from 'lucide-react'
 import { api, authError } from '../api/client'
@@ -16,10 +17,13 @@ const handoverLabels = { picked_up: 'Picked up', dispatched: 'Dispatched', deliv
 
 function StaffShell({ staff, children }) {
   const navigate = useNavigate()
-  const [error, setError] = useState('')
+  const { notify, clear } = useToast()
+  const [error, setError] = useToastState()
   async function signOut() {
     try {
       await api.post('/auth/signout')
+      clear()
+      notify('Signed out successfully.', 'info')
       navigate('/signin', { replace: true })
     } catch (err) {
       setError(authError(err))
@@ -34,7 +38,7 @@ function StaffShell({ staff, children }) {
         <NavLink to="/staff/handover"><PackageCheck size={20} aria-hidden="true" />Handover</NavLink>
       </nav>
       <div className="portal-identity staff-identity"><div>{staff.full_name} (Staff)<small><Link to="/account/security">Change password</Link></small></div>
-        <button onClick={signOut}>Sign out</button>{error && <p role="alert">{error}</p>}</div>
+        <button onClick={signOut}>Sign out</button>{error && <p className="inline-error">{error}</p>}</div>
     </aside>
     <main className="staff-main">{children}</main>
   </div>
@@ -60,7 +64,7 @@ function OrderSummary({ order }) {
 export function KitchenQueue() {
   const { data, setData, error, setError, handleError, refresh } = usePortalData('/staff/queue', 'staff')
   const [busy, setBusy] = useState(null)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   const orders = data?.orders || []
   const subscriptionCount = orders.filter(row => row.kind === 'booking').length
   const waiting = orders.filter(row => ['pending', 'preparing'].includes(row.kitchen_status)).length
@@ -72,7 +76,7 @@ export function KitchenQueue() {
     try {
       const { data: result } = await api.post('/staff/kitchen/' + order.kind + '/' + order.id, { status })
       setData(current => ({ ...current, orders: current.orders.map(row => row.reference === order.reference ? { ...row, ...result } : row) }))
-      setNotice(order.reference + ' · ' + kitchenLabels[result.kitchen_status])
+      showNotice(order.reference + ' · ' + kitchenLabels[result.kitchen_status])
     } catch (err) {
       handleError(err)
     } finally {
@@ -93,7 +97,7 @@ export function KitchenQueue() {
       <section className="staff-forecast"><small>Tentative tomorrow forecast</small><strong>{data.tomorrow_forecast}</strong><p>Separate from committed queue</p></section>
     </div>
     <section className="staff-panel"><div className="staff-heading"><h2>Today's committed orders</h2><small>One entry per committed order</small></div>
-      {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="staff-error">{error}</p>}
+      {error && <p className="staff-error">{error}</p>}
       {!orders.length ? <p>No committed orders yet.</p> : <ul className="staff-orders">
         {orders.map(order => <li key={order.reference}><OrderSummary order={order} />
           <div className="staff-order-action">
@@ -118,10 +122,18 @@ const results = {
 
 export function AttendanceVerification() {
   const { data, error, setError, handleError, refresh } = usePortalData('/staff/profile', 'staff')
+  const { notify } = useToast()
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState('qr')
   const verificationLock = useRef(false)
+
+  function reportResult(response) {
+    setResult(response)
+    const [title, detail] = results[response.result]
+    const tone = response.result === 'verified' ? 'success' : response.result === 'already_verified' ? 'info' : 'warning'
+    notify(title, tone, detail)
+  }
 
   async function verifyRequest(path, body) {
     if (verificationLock.current) return
@@ -132,7 +144,7 @@ export function AttendanceVerification() {
     setResult(null)
     try {
       const { data: response } = await api.post(path, body)
-      setResult(response)
+      reportResult(response)
     } catch (err) {
       handleError(err)
     } finally {
@@ -149,7 +161,7 @@ export function AttendanceVerification() {
     if (!/^MNQR-[A-Za-z0-9_-]{43}$/.test(token)) {
       setSource('qr')
       setError('')
-      setResult({ result: 'invalid_qr' })
+      reportResult({ result: 'invalid_qr' })
       return
     }
     return verifyRequest('/staff/attendance/qr', { token })
@@ -165,7 +177,7 @@ export function AttendanceVerification() {
   const feedback = <>
     {busy && <p role="status">Verifying attendance…</p>}
     {error && <p className="staff-error">{error}</p>}
-    {result && <section className={'staff-result ' + (result.result === 'verified' ? 'result-success' : result.result === 'already_verified' ? 'result-neutral' : 'result-error')} role="status">
+    {result && <section className={'staff-result ' + (result.result === 'verified' ? 'result-success' : result.result === 'already_verified' ? 'result-neutral' : 'result-error')}>
       {result.result === 'verified' ? <CheckCircle2 size={22} /> : <AlertCircle size={22} />}
       <div><h2>{results[result.result][0]}</h2>{result.customer_name && <p>{result.customer_name} · {result.reference} · {result.plan_name} · {formatDate(result.service_date)}</p>}
         <p>{results[result.result][1]}</p></div></section>}
@@ -200,7 +212,7 @@ export function Handover() {
   const [reasons, setReasons] = useState({})
   const [problem, setProblem] = useState(null)
   const [busy, setBusy] = useState(null)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
 
   async function perform(order, action) {
     setBusy(order.reference)
@@ -211,7 +223,7 @@ export function Handover() {
         reason: action === 'problem' ? reasons[order.reference] || '' : '',
       })
       setData(current => ({ ...current, orders: current.orders.map(row => row.reference === order.reference ? { ...row, ...result } : row) }))
-      setNotice(order.reference + ' · ' + handoverLabels[result.handover_status])
+      showNotice(order.reference + ' · ' + handoverLabels[result.handover_status], result.handover_status === 'problem' ? 'warning' : 'success')
       setProblem(null)
       setCodes(current => ({ ...current, [order.reference]: '' }))
     } catch (err) {
@@ -226,7 +238,7 @@ export function Handover() {
   return <StaffShell staff={data.staff}><div className="staff-heading"><div><h1>Takeaway &amp; Tiffin Handover</h1>
     <p>Confirm counter pickups and record tiffin dispatch and delivery.</p></div>
     <button className="action-outline" disabled={!!busy} onClick={refresh}>Refresh</button></div>
-    {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="staff-error">{error}</p>}
+    {error && <p className="staff-error">{error}</p>}
     <section className="staff-panel"><h2>Takeaway Counter Pickups</h2>
       {!pickups.length ? <p>No takeaway pickups for today.</p> : <ul className="staff-orders">{pickups.map(order => <li key={order.reference}>
         <OrderSummary order={order} />

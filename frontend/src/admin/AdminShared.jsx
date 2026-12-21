@@ -7,7 +7,7 @@ export function AdminShell({ data, title, subtitle, error, refresh, children, ac
   return <div className="portal subscription-portal admin-console"><AdminSidebar admin={data.admin} />
     <main className="portal-main">
       <header className="admin-heading"><div><h1>{title}</h1><p>{subtitle}</p></div>{action}</header>
-      {error && <p role="alert" className="admin-error">{error}</p>}{children}
+      {error && <p className="admin-error">{error}</p>}{children}
     </main></div>
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { useNavigate } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
 import { addDays, formatDate, mealLabels } from '../customer/subscriptionUtils'
@@ -13,8 +14,8 @@ export default function SchedulingReview() {
   const [filter, setFilter] = useState('rolling')
   const [selected, setSelected] = useState(null)
   const [reason, setReason] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [error, setError] = useToastState()
+  const showNotice = useToastMessage()
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
 
@@ -35,12 +36,11 @@ export default function SchedulingReview() {
     event.preventDefault()
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await api.post('/admin/scheduling/' + selected.id + '/reverse', { reason })
       setSelected(null)
       setReason('')
-      setNotice('Credit restored. The correction was recorded.')
+      showNotice('Credit restored. The correction was recorded.')
       setRevision(value => value + 1)
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
@@ -81,8 +81,7 @@ export default function SchedulingReview() {
             <option value="exceptions">Credit review</option><option value="all">Recent &amp; upcoming records</option>
           </select></label></div>
         <p>Today's lunch {data.service_time} – {data.service_end} IST. Credits are deducted after each booking's cancellation cutoff.</p>
-        {error && <p className="checkout-error" role="alert">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
+        {error && <p className="checkout-error">{error}</p>}
         {visible.length ? <div className="payment-table-wrap"><table className="payment-table">
           <thead><tr><th>Customer</th><th>Meal date</th><th>Cutoff (IST)</th><th>Status</th><th>Balance</th><th>Action</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.id}><td>{row.customer_name} · MN-C{row.customer_id}</td>

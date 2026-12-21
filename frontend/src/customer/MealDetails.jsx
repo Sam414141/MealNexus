@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, LockKeyhole } from 'lucide-react'
 import usePortalData from '../api/usePortalData'
@@ -17,7 +18,7 @@ const timeLabel = value => new Intl.DateTimeFormat('en-IN', {
 function DailyService({ meal, delivery, subscriptionId, onSaved, handleError }) {
   const [mode, setMode] = useState(meal.service_mode)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   const addressChanged = mode === 'tiffin' && delivery?.eligible && meal.delivery_address !== delivery.address
   const changed = mode !== meal.service_mode || addressChanged
   async function save(event) {
@@ -27,7 +28,7 @@ function DailyService({ meal, delivery, subscriptionId, onSaved, handleError }) 
     try {
       const { data } = await api.post('/customer/calendar/' + subscriptionId + '/service', { service_date: meal.date, service_mode: mode })
       onSaved(data)
-      setNotice('Meal service preference saved.')
+      showNotice('Meal service preference saved.')
     } catch (err) { handleError(err) } finally { setBusy(false) }
   }
   return <section className="checkout-card"><h2>Daily Service Preference</h2>
@@ -39,7 +40,6 @@ function DailyService({ meal, delivery, subscriptionId, onSaved, handleError }) 
         <button className="action-primary" disabled={busy || !changed || (mode === 'tiffin' && !delivery?.eligible)}>{busy ? 'Saving…' : 'Save preference'}</button>
       </> : <p><LockKeyhole size={16} aria-hidden="true" /> Service preference is locked for this meal.</p>}
     </form>
-    {notice && <p role="status">{notice}</p>}
     <Link className="action-outline" to="/customer/calendar">Back to calendar</Link>
   </section>
 }

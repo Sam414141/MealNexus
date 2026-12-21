@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
+import { useToastState } from '../feedback/ToastProvider'
 import { useNavigate } from 'react-router-dom'
 import { api, authError, redirectForbidden } from './client'
 
 export default function usePortalData(path, role = 'customer') {
   const navigate = useNavigate()
   const [data, setData] = useState(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useToastState()
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
