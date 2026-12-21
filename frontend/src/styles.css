@@ -3,16 +3,16 @@
   --paper: #f8f8f0;
   --ink: #20372d;
   --border: #cdd8cc;
-  --spoon-cursor: url('./assets/spoon-cursor.svg') 7 7;
+  --fork-cursor: url('./assets/fork-cursor.svg') 5 10;
   font-family: "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--paper);
-  cursor: var(--spoon-cursor), auto;
+  cursor: var(--fork-cursor), auto;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
 a[href], button, select, summary, input[type='checkbox'], input[type='radio'] {
-  cursor: var(--spoon-cursor), pointer;
+  cursor: var(--fork-cursor), pointer;
 }
 input:not([type]), input:is([type='text'], [type='email'], [type='password'], [type='search'], [type='tel'], [type='url'], [type='number']), textarea, [contenteditable='true'] {
   cursor: text;
