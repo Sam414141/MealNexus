@@ -20,6 +20,7 @@ export const statusLabels = {
   expired: 'Expired',
   pending_payment: 'Pending payment',
   payment_window_closed: 'Payment window closed',
+  payment_review: 'Payment requires review',
 }
 
 export const mealLabels = {
@@ -30,7 +31,7 @@ export const mealLabels = {
 
 export function conflictingSubscription(subscriptions, start, end) {
   return subscriptions.find(item =>
-    (item.status !== 'payment_window_closed' || item.payment_method === 'razorpay') && item.status !== 'expired' &&
+    item.status !== 'expired' &&
     item.starts_on <= end && item.ends_on >= start
   )
 }

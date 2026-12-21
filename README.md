@@ -33,7 +33,7 @@ npm.cmd run dev
 
 [App](http://localhost:5173) | [API docs](http://localhost:8000/docs)
 
-Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. Admins confirm counter receipts. Local test admin credentials are in backend/.env.admin-local if already provisioned.
+Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. Unpaid checkout requests are separate from subscriptions. Admins confirm counter receipts; online payments require verified capture. Customers can purchase another plan after their active plan expires. Local test admin credentials are in backend/.env.admin-local if already provisioned.
 
 For scheduling, open Meal Calendar after payment. Lunch defaults to 13:00–15:00 IST; skip by 11:00 IST to preserve a credit, with a 10:00 reminder. Admins schedule future changes under Service Timings, maintaining the two-hour cutoff and one-hour reminder. The worker runs every 30 seconds and charges once after cutoff; plan validity stays fixed. Stop the worker before applying migration 0011, which updates eligible open bookings and retains historical, settled or already-reminded booking snapshots.
 

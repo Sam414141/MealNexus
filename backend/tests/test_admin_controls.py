@@ -11,7 +11,7 @@ from app.food import RegularOrder
 from app.main import app
 from app.meals import CreditEntry, make_booking, now_ist
 from app.staff import MealAttendance
-from app.subscriptions import Subscription, local_today
+from app.subscriptions import Subscription, SubscriptionPaymentRequest, local_today
 from test_customer_accounts import db_engine
 
 
@@ -69,7 +69,7 @@ def test_plan_terms_are_snapshotted(db_engine):
                    "active": True, "version": plan["version"]}
         assert admin.post("/api/admin/plans/standard", json=changed).status_code == 200
         assert admin.post("/api/admin/plans/standard", json=changed).status_code == 409
-        old = buyer.get("/api/customer/plans").json()["subscriptions"][0]
+        old = buyer.get("/api/customer/plans").json()["payment_requests"][0]
         assert (old["plan_name"], old["price_rupees"], old["credits"]) == ("Standard Lunch Plan", 2400, 30)
         later = str(today + timedelta(days=40))
         assert buyer.post("/api/customer/subscriptions", json={"plan": "standard", "starts_on": later,
@@ -130,8 +130,8 @@ def test_report_revenue_and_attendance(db_engine):
         db.flush()
         db.add(CreditEntry(booking_id=booking.id, delta=-1, created_at=now))
         db.add(MealAttendance(booking_id=booking.id, staff_id=staff_id, verified_at=now))
-        db.add(Subscription(customer_id=customer_id, plan_name="Pending", price_rupees=500,
-                            credits=1, starts_on=today, ends_on=today))
+        db.add(SubscriptionPaymentRequest(customer_id=customer_id, plan_name="Pending", price_rupees=500,
+                            credits=1, starts_on=today, ends_on=today, payment_method="counter"))
         db.add(RegularOrder(customer_id=customer_id, request_id="report-fixture", service_date=today,
                             created_at=now, fulfillment="dine_in", instructions="", total_rupees=55,
                             payment_method="counter", confirmed_at=now, confirmed_by=admin_id))

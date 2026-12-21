@@ -189,7 +189,7 @@ def dashboard(customer: Customer = Depends(current_account), db: Session = Depen
     from .meals import dashboard_meals, now_ist
     today = local_today()
     rows = db.scalars(select(Subscription).where(
-        Subscription.customer_id == customer.id, Subscription.ends_on >= today)
+        Subscription.customer_id == customer.id, Subscription.confirmed_at.is_not(None), Subscription.ends_on >= today)
         .order_by(Subscription.starts_on, Subscription.id))
     subscriptions = []
     next_meal = None
@@ -213,8 +213,7 @@ def dashboard(customer: Customer = Depends(current_account), db: Session = Depen
         "customer": {"id": customer.id, "full_name": customer.full_name},
         "subscription": next((item for item in subscriptions if item["status"] == "active"), None),
         "upcoming_subscriptions": [item for item in subscriptions if item["status"] == "scheduled"],
-        "pending_subscriptions": [item for item in subscriptions
-                                  if item["status"] in ("pending_payment", "payment_window_closed")],
+        "pending_subscriptions": [],
         "today": today,
         "next_meal": next_meal,
         "attendance_meal": attendance_meal,

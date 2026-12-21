@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, update
+from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -80,9 +80,10 @@ def test_write_controls_and_validation(db_engine):
         assert "private" not in response.text
 
 
-def test_counter_subscription_flow(db_engine):
+def test_counter_subscription_flow(db_engine, monkeypatch):
     from app.accounts import Customer
-    from app.subscriptions import local_today
+    from app import subscriptions
+    from app.subscriptions import local_today, Subscription, SubscriptionPaymentRequest
     payload = {"plan": "standard", "starts_on": local_today().isoformat()}
     credentials = {"email": "buyer@example.test", "mobile": "9876543210",
                    "full_name": "Buyer", "password": "sample-password"}
@@ -100,9 +101,15 @@ def test_counter_subscription_flow(db_engine):
         order = result.json()
         assert order["status"] == "pending_payment"
         assert order["price_rupees"] == 2400
-        assert buyer.post("/api/customer/subscriptions", json=payload).status_code == 409
+        assert buyer.post("/api/customer/subscriptions", json=payload).json()["id"] == order["id"]
         assert buyer.get("/api/customer/dashboard").json()["subscription"] is None
-        assert buyer.get("/api/customer/dashboard").json()["pending_subscriptions"][0]["id"] == order["id"]
+        assert buyer.get("/api/customer/dashboard").json()["pending_subscriptions"] == []
+        assert buyer.get("/api/customer/plans").json()["subscriptions"] == []
+        assert buyer.get("/api/customer/plans").json()["payment_requests"][0]["id"] == order["id"]
+        alternate = buyer.post("/api/customer/subscriptions", json=dict(payload, plan="starter")).json()
+        with Session(db_engine) as db:
+            assert db.scalar(select(func.count()).select_from(Subscription)) == 0
+            assert db.scalar(select(func.count()).select_from(SubscriptionPaymentRequest)) == 2
         assert buyer.get("/api/admin/counter-payments").status_code == 403
         assert admin.get("/api/customer/plans").status_code == 403
         assert buyer.post("/api/customer/subscriptions", json=dict(payload, price_rupees=1)).status_code == 422
@@ -110,22 +117,25 @@ def test_counter_subscription_flow(db_engine):
         confirm = f"/api/admin/counter-payments/{order['id']}/confirm"
         assert buyer.post(confirm).status_code == 403
         assert admin.get("/api/admin/counter-payments").json()[0]["id"] == order["id"]
-        assert admin.post(confirm).json()["status"] == "active"
-        assert admin.post(confirm).json()["id"] == order["id"]
-        assert admin.get("/api/admin/counter-payments").json() == []
+        paid = admin.post(confirm).json()
+        assert paid["status"] == "active"
+        assert admin.post(confirm).json() == paid
+        assert admin.post(f"/api/admin/counter-payments/{alternate['id']}/confirm").status_code == 409
         assert buyer.get("/api/customer/dashboard").json()["subscription"]["credits"] == 30
         history = admin.get("/api/admin/counter-payments", params={"include_history": True}).json()
-        assert history[0]["payment_status"] == "paid"
-        assert history[0]["confirmed_at"]
+        assert any(item["payment_status"] == "paid" and item["confirmed_at"] for item in history)
         future_date = (local_today() + timedelta(days=40)).isoformat()
+        future = buyer.post("/api/customer/subscriptions", json=dict(payload, starts_on=future_date))
+        assert future.status_code == 409
+        assert buyer.post("/api/customer/subscriptions", json=payload).status_code == 409
+        assert buyer.get("/api/customer/dashboard").json()["subscription"]["id"] == paid["id"]
+        monkeypatch.setattr(subscriptions, "local_today", lambda: datetime.fromisoformat(future_date).date())
         future = buyer.post("/api/customer/subscriptions", json=dict(payload, starts_on=future_date))
         assert future.status_code == 201
         future_id = future.json()["id"]
-        assert admin.post(f"/api/admin/counter-payments/{future_id}/confirm").json()["status"] == "scheduled"
-        dashboard = buyer.get("/api/customer/dashboard").json()
-        assert dashboard["subscription"]["id"] == order["id"]
-        assert dashboard["upcoming_subscriptions"][0]["id"] == future_id
-        assert dashboard["pending_subscriptions"] == []
+        assert admin.post(f"/api/admin/counter-payments/{future_id}/confirm").json()["status"] == "active"
+        with Session(db_engine) as db:
+            assert db.scalar(select(func.count()).select_from(Subscription)) == 2
 
 
 def test_razorpay_confirmation_and_recovery(db_engine, monkeypatch):
@@ -133,7 +143,7 @@ def test_razorpay_confirmation_and_recovery(db_engine, monkeypatch):
     import hmac
     from app import razorpay_gateway as gateway
     from app.accounts import Customer
-    from app.subscriptions import local_today
+    from app.subscriptions import local_today, Subscription, SubscriptionPaymentRequest
 
     monkeypatch.setattr(gateway, "RAZORPAY_KEY_ID", "rzp_test_fixture")
     monkeypatch.setattr(gateway, "RAZORPAY_KEY_SECRET", "fixture-secret")
@@ -183,7 +193,12 @@ def test_razorpay_confirmation_and_recovery(db_engine, monkeypatch):
         assert reservation["status"] == "pending_payment"
         order_id = reservation["checkout"]["order_id"]
         reserve_url = f"/api/customer/subscriptions/{reservation['id']}"
-        assert buyer.post("/api/customer/subscriptions", json=payload).status_code == 409
+        assert buyer.post("/api/customer/subscriptions", json=payload).json()["id"] == reservation["id"]
+        future = buyer.post("/api/customer/subscriptions", json=dict(
+            payload, starts_on=(local_today() + timedelta(days=20)).isoformat(),
+        )).json()
+        with Session(db_engine) as db:
+            assert db.scalar(select(func.count()).select_from(Subscription)) == 0
         assert other.post(reserve_url + "/resume-payment").status_code == 404
         assert admin.post(f"/api/admin/counter-payments/{reservation['id']}/confirm").status_code == 409
         assert admin.get("/api/admin/counter-payments").json() == []
@@ -207,25 +222,41 @@ def test_razorpay_confirmation_and_recovery(db_engine, monkeypatch):
         assert buyer.post(verify_url, json=proof).json()["confirmed_at"] == confirmed.json()["confirmed_at"]
         assert buyer.get("/api/customer/dashboard").json()["subscription"]["credits"] == 15
         history = admin.get("/api/admin/counter-payments", params={"include_history": True}).json()
-        assert history[0]["payment_method"] == "razorpay" and history[0]["payment_status"] == "paid"
+        assert any(item["payment_method"] == "razorpay" and item["payment_status"] == "paid" for item in history)
 
-        # A captured payment must be recoverable even when the browser callback was missed.
-        future = buyer.post("/api/customer/subscriptions", json=dict(
-            payload, starts_on=(local_today() + timedelta(days=20)).isoformat(),
+        assert buyer.post("/api/customer/subscriptions", json=payload).status_code == 409
+        # Previously opened checkout cannot capture while a plan is active. A late auto-capture is retained for review.
+        future_url = f"/api/customer/subscriptions/{future['id']}/resume-payment"
+        payments["pay_fixture2"] = dict(payment, id="pay_fixture2", order_id=future["checkout"]["order_id"],
+                                        status="authorized", captured=False)
+        assert buyer.post(future_url).status_code == 409
+        assert payments["pay_fixture2"]["status"] == "authorized"
+        payments["pay_fixture2"].update(status="captured", captured=True)
+        review = buyer.post(future_url).json()
+        assert review["status"] == "payment_review" and review["confirmed_at"] is None
+        assert buyer.post(future_url).json()["status"] == "payment_review"
+        assert buyer.get("/api/customer/dashboard").json()["upcoming_subscriptions"] == []
+        with Session(db_engine) as db:
+            assert db.scalar(select(func.count()).select_from(Subscription)) == 1
+            assert db.get(SubscriptionPaymentRequest, future["id"]).razorpay_payment_id == "pay_fixture2"
+        # Captured payments remain recoverable for eligible customers after a missed browser callback.
+        future = other.post("/api/customer/subscriptions", json=dict(
+            payload, starts_on=(local_today() + timedelta(days=30)).isoformat(),
         )).json()
-        payments["pay_fixture2"] = dict(payment, id="pay_fixture2", order_id=future["checkout"]["order_id"])
-        recovered = buyer.post(f"/api/customer/subscriptions/{future['id']}/resume-payment").json()
+        payments["pay_fixture3"] = dict(payment, id="pay_fixture3", order_id=future["checkout"]["order_id"])
+        recovered = other.post(f"/api/customer/subscriptions/{future['id']}/resume-payment").json()
         assert recovered["status"] == "scheduled"
         assert recovered["confirmed_at"] and "checkout" not in recovered
         other_plan = other.post("/api/customer/subscriptions", json={
-            "plan": "standard", "starts_on": (local_today() + timedelta(days=7)).isoformat(),
+            "plan": "starter", "starts_on": (local_today() + timedelta(days=2)).isoformat(),
         }).json()
-        assert admin.post(f"/api/admin/counter-payments/{other_plan['id']}/confirm").status_code == 200
+        other_paid = admin.post(f"/api/admin/counter-payments/{other_plan['id']}/confirm")
+        assert other_paid.status_code == 200
         other_dashboard = other.get("/api/customer/dashboard").json()
         assert other_dashboard["subscription"] is None
-        assert other_dashboard["upcoming_subscriptions"][0]["id"] == other_plan["id"]
+        assert other_dashboard["upcoming_subscriptions"][0]["id"] == other_paid.json()["id"]
         assert other_dashboard["pending_subscriptions"] == []
-        assert buyer.get("/api/customer/dashboard").json()["upcoming_subscriptions"][0]["id"] == future["id"]
+        assert other_dashboard["upcoming_subscriptions"][1]["id"] == recovered["id"]
 
 
 def test_razorpay_live_keys_are_disabled(monkeypatch):

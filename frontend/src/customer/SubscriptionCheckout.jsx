@@ -30,11 +30,13 @@ function CheckoutForm({ data, planKey, plan }) {
         return
       }
       try {
-        const verified = await payWithRazorpay(subscription)
-        navigate('/customer/plans', { replace: true, state: { notice: verified
-          ? 'Test payment confirmed.' : 'Checkout closed. Resume payment from your subscriptions.' } })
+        const verified = subscription.checkout ? await payWithRazorpay(subscription) : subscription
+        navigate('/customer/plans', { replace: true, state: { notice: verified?.confirmed_at
+          ? 'Test payment confirmed.' : verified?.status === 'payment_review'
+          ? 'Payment captured. Contact the mess administrator to review the subscription conflict.'
+          : 'Checkout closed. Resume payment from your payment requests.' } })
       } catch {
-        navigate('/customer/plans', { replace: true, state: { notice: 'Payment could not be verified. Check its status in your subscriptions before retrying.' } })
+        navigate('/customer/plans', { replace: true, state: { notice: 'Payment could not be verified. Check its status in your payment requests before retrying.' } })
       }
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
@@ -83,7 +85,7 @@ function CheckoutForm({ data, planKey, plan }) {
           </fieldset>
           <p>{method === 'razorpay'
             ? 'Use the available simulated payment methods in Razorpay checkout. No real money is charged.'
-            : 'Your subscription stays pending until an administrator confirms receipt at the mess counter.'}</p>
+            : 'Your subscription is created after an administrator confirms receipt at the mess counter.'}</p>
           {!data.razorpay_available && <p>Razorpay Test Mode is currently unavailable.</p>}
         </section>
       </div>
@@ -99,7 +101,7 @@ function CheckoutForm({ data, planKey, plan }) {
         <button className="action-primary" disabled={busy || !!conflict || !end || start < data.today}>
           {busy ? 'Processing…' : method === 'razorpay' ? 'Pay with Razorpay (Test)' : 'Confirm counter payment request'}
         </button>
-        {error && <p className="checkout-error" role="alert">{error}</p>}
+        {error && <p className="checkout-error">{error}</p>}
         <p>Skipping eligible meals does not extend this plan’s fixed validity.</p>
       </section>
     </form>
@@ -110,13 +112,15 @@ export default function SubscriptionCheckout() {
   const { planKey } = useParams()
   const { data, error } = useMealPlans()
   const plan = data?.plans[planKey]
+  const active = data?.subscriptions.find(item => item.status === 'active')
   return (
     <div className="checkout-page">
       <header className="checkout-header"><Link className="checkout-back" aria-label="Back to meal plans" to="/customer/plans"><ArrowLeft size={20} /></Link>
         <div><h1>Subscription Checkout</h1><p>{data?.customer.full_name ? data.customer.full_name + ' · ' : ''}Annapurna Mess, Kothrud</p></div>
       </header>
       <main className="checkout-main">
-        {!data ? <p role="status">{error || 'Loading plan…'}</p> : plan
+        {!data ? <p role="status">{error || 'Loading plan…'}</p> : active
+          ? <p role="alert">You already have an active subscription through {formatDate(active.ends_on)}. You can purchase another after it expires. <Link to="/customer/dashboard">View active plan</Link></p> : plan
           ? <CheckoutForm key={planKey} data={data} planKey={planKey} plan={plan} />
           : <p role="alert">This meal plan is unavailable. <Link to="/customer/plans">View meal plans</Link></p>}
       </main>

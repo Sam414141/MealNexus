@@ -14,7 +14,8 @@ from .database import Base
 from .food import RegularOrder
 from .meals import CreditEntry, IST, MealBooking, aware, correction_allowed, now_ist
 from .staff import KitchenTask, MealAttendance
-from .subscriptions import MealPlan, Subscription, admin_account, describe, local_today, plan_terms
+from .subscriptions import (MealPlan, Subscription, SubscriptionPaymentRequest, admin_account,
+                            describe, local_today, plan_terms, purchase_conflict)
 from .timings import CUTOFF_HOURS, MealTiming, TimingProposal, lock_timings, service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api/admin")
@@ -409,6 +410,17 @@ def transactions(month: date | None = None, account: Customer = Depends(admin_ac
                            "confirmed_at": paid, "status": status,
                            "can_confirm": status == "pending" and row.payment_method == "counter" and
                            (kind == "subscription" or service_date == today)})
+    request = SubscriptionPaymentRequest
+    rows = db.execute(select(request, Customer.full_name).join(Customer, Customer.id == request.customer_id).where(
+        request.subscription_id.is_(None), ((request.paid_at >= low) & (request.paid_at < high)) |
+        (request.paid_at.is_(None) & (request.starts_on >= start) & (request.starts_on < finish))))
+    for row, name in rows:
+        status = "review" if row.paid_at else "pending" if row.starts_on >= today else "closed"
+        result.append({"id": row.id, "kind": "subscription_request", "customer_name": name,
+                       "description": row.plan_name, "amount": row.price_rupees, "payment_method": row.payment_method,
+                       "service_date": row.starts_on, "confirmed_at": aware(row.paid_at) if row.paid_at else None,
+                       "status": status, "can_confirm": status == "pending" and row.payment_method == "counter" and
+                       not purchase_conflict(db, row.customer_id, row.starts_on, row.ends_on, today)})
     result.sort(key=lambda row: (row["confirmed_at"].astimezone(IST).date() if row["confirmed_at"] else
                                  row["service_date"], row["kind"], row["id"]), reverse=True)
     return {"admin": admin_profile(account), "month": start, "transactions": result}
@@ -434,8 +446,9 @@ def overview(account: Customer = Depends(admin_account), db: Session = Depends(d
                                                               KitchenTask.status == "completed"))))
     low_stock = db.scalars(select(InventoryItem).where(InventoryItem.quantity <= InventoryItem.reorder_level)
                            .order_by(InventoryItem.name))
-    pending_payments = db.scalar(select(func.count()).select_from(Subscription).where(
-        Subscription.confirmed_at.is_(None), Subscription.starts_on >= today))
+    pending_payments = db.scalar(select(func.count()).select_from(SubscriptionPaymentRequest).where(
+        SubscriptionPaymentRequest.subscription_id.is_(None),
+        SubscriptionPaymentRequest.paid_at.is_(None), SubscriptionPaymentRequest.starts_on >= today))
     candidates = db.execute(select(MealBooking, Subscription).join(Subscription).where(
         MealBooking.skip_requested_at.is_not(None), MealBooking.id.in_(charged_bookings()),
         Subscription.ends_on >= today, MealBooking.service_date <= today))

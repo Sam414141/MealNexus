@@ -21,7 +21,6 @@ export default function Dashboard() {
   const [customer, setCustomer] = useState(null)
   const [plan, setPlan] = useState(null)
   const [upcoming, setUpcoming] = useState([])
-  const [pending, setPending] = useState([])
   const [today, setToday] = useState('')
   const [nextMeal, setNextMeal] = useState(null)
   const [attendanceMeal, setAttendanceMeal] = useState(null)
@@ -38,7 +37,6 @@ export default function Dashboard() {
         setCustomer(data.customer)
         setPlan(data.subscription)
         setUpcoming(data.upcoming_subscriptions || [])
-        setPending(data.pending_subscriptions || [])
         setToday(data.today)
         setNextMeal(data.next_meal)
         setAttendanceMeal(data.attendance_meal)
@@ -72,34 +70,31 @@ export default function Dashboard() {
   </main>
 
   const nextPlan = upcoming[0]
-  const requested = pending.find(item => item.status === 'pending_payment')
-  const featured = plan || nextPlan || requested
+  const featured = plan || nextPlan
   const summary = [
-    [plan ? 'Remaining Credits' : nextPlan ? 'Credits at Activation' : requested ? 'Requested Credits' : 'Remaining Credits',
+    [plan ? 'Remaining Credits' : nextPlan ? 'Credits at Activation' : 'Remaining Credits',
       featured?.remaining_credits ?? featured?.credits ?? 0, credits],
     ['Plan Validity', featured ? inclusiveDays(featured.starts_on, featured.ends_on) : '—', duration],
     ['Validity Dates', featured ? formatDate(featured.starts_on) + ' – ' + formatDate(featured.ends_on) : '—', dates],
     [nextPlan && !plan ? 'Days Until Activation' : 'Days Remaining',
       plan ? inclusiveDays(today, plan.ends_on) : nextPlan ? inclusiveDays(today, nextPlan.starts_on) - 1 : '—', remaining],
   ]
-  const otherSubscriptions = [...upcoming, ...pending]
   return <div className="portal">
     <CustomerSidebar customer={customer} unread={unread} />
     <main className="portal-main" id="overview">
       <div className="portal-heading"><div><h1>Welcome back, {customer.full_name}</h1>
         <p>Customer ID #MN-C{customer.id} · Annapurna Mess, Kothrud</p></div>
-        <span className={featured?.status === 'pending_payment' ? 'dashboard-payment-pending' : ''}>
+        <span>
           {featured ? featured.plan_name + ' · ' + (featured.status === 'scheduled' ? 'Upcoming' : statusLabels[featured.status]) : 'No active plan'}
         </span>
       </div>
       <div className="portal-stats">{summary.map(([label, value, icon]) =>
         <article key={label}><img src={icon} width="20" height="20" alt="" /><h2>{label}</h2><strong>{value}</strong></article>)}</div>
-      {otherSubscriptions.length > 0 && <section className="dashboard-subscriptions">
-        <h2>Upcoming &amp; Pending Subscriptions</h2>
+      {upcoming.length > 0 && <section className="dashboard-subscriptions">
+        <h2>Upcoming Subscriptions</h2>
         {!plan && nextPlan && <p>Payment confirmed. Your next plan activates on {formatDate(nextPlan.starts_on)}.</p>}
-        {!plan && !nextPlan && requested && <p>Your credits become available after payment confirmation and the activation date.</p>}
         <ul className="subscription-list">
-          {otherSubscriptions.map(item => <li key={item.id}>
+          {upcoming.map(item => <li key={item.id}>
             <div><b>{item.plan_name}</b>
               <p>{formatDate(item.starts_on)} – {formatDate(item.ends_on)} · {item.credits} credits · {rupees(item.price_rupees)}</p></div>
             <span className={'payment-status ' + item.status}>{statusLabels[item.status]}</span>

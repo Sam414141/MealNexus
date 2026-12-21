@@ -16,7 +16,7 @@ export default function CounterPayments() {
     setBusy(true)
     setError('')
     try {
-      const path = selected.kind === 'subscription' ? '/admin/counter-payments/' : '/admin/food-orders/'
+      const path = selected.kind === 'subscription_request' ? '/admin/counter-payments/' : '/admin/food-orders/'
       await api.post(path + selected.id + '/confirm')
       setSelected(null)
       setNotice('Counter payment confirmed.')
@@ -31,13 +31,13 @@ export default function CounterPayments() {
     <section><PanelHeading title="Recent Transactions"><div className="admin-actions">
       <MonthFilter value={month} setValue={value => { setSelected(null); setMonth(value) }} fallback={data?.month} />
       <label>Status<select value={filter} onChange={event => { setSelected(null); setFilter(event.target.value) }}>
-        <option value="all">All transactions</option><option value="pending">Pending</option><option value="paid">Paid</option><option value="closed">Window closed</option>
+        <option value="all">All transactions</option><option value="pending">Pending</option><option value="paid">Paid</option><option value="review">Requires review</option><option value="closed">Window closed</option>
       </select></label></div></PanelHeading>
       <Table columns={['Reference', 'Customer', 'Type', 'Transaction Date', 'Amount', 'Method', 'Status', 'Action']} hasRows={rows.length}>
-        {rows.map(row => <tr key={row.kind + row.id}><td>{row.kind === 'subscription' ? 'SUB-' : 'ORD-'}{row.id}</td><td>{row.customer_name}</td>
+        {rows.map(row => <tr key={row.kind + row.id}><td>{row.kind === 'subscription' ? 'SUB-' : row.kind === 'subscription_request' ? 'REQ-' : 'ORD-'}{row.id}</td><td>{row.customer_name}</td>
           <td>{row.description}</td><td>{row.confirmed_at ? new Date(row.confirmed_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}</td>
           <td>{rupees(row.amount)}</td><td>{row.payment_method === 'counter' ? 'Counter' : 'Razorpay Test'}</td>
-          <td><Tag tone={row.status}>{row.status === 'closed' ? 'Window closed' : row.status === 'paid' ? 'Paid' : 'Pending'}</Tag></td>
+          <td><Tag tone={row.status}>{row.status === 'closed' ? 'Window closed' : row.status === 'paid' ? 'Paid' : row.status === 'review' ? 'Requires review' : 'Pending'}</Tag></td>
           <td>{row.can_confirm && <button disabled={busy} onClick={() => setSelected(row)}>Confirm payment</button>}</td></tr>)}</Table>
       <p>Pending transactions are listed by service start month. Confirm receipts after payment at the mess counter.</p>
       {selected && <div className="payment-confirm" role="group" aria-label="Confirm counter payment">

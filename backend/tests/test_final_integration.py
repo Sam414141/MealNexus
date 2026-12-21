@@ -117,8 +117,9 @@ def test_connected_system_workflow(db_engine, monkeypatch):
         order = buyer.post("/api/customer/subscriptions", json={"plan":"starter","starts_on":str(service_day),
                            "expected_version":plan["version"]})
         assert order.status_code == 201
-        sub_id = order.json()["id"]
-        assert manager.post(f"/api/admin/counter-payments/{sub_id}/confirm").status_code == 200
+        confirmed = manager.post(f"/api/admin/counter-payments/{order.json()['id']}/confirm")
+        assert confirmed.status_code == 200
+        sub_id = confirmed.json()["id"]
         with Session(db_engine) as db:
             queued = db.scalar(select(notifications.Notification).join(email_notifications.NotificationEmail)
                                .where(notifications.Notification.event_key == f"sub:{sub_id}:confirmed"))

@@ -57,7 +57,7 @@ def postgres_engine(monkeypatch):
         command.downgrade(config, "0008_admin_controls")
         command.upgrade(config, "head")
         with isolated.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0012_attendance_qr"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0013_paid_subscriptions"
             assert connection.scalar(text("SELECT is_active FROM customers WHERE email='legacy@example.test'"))
         command.downgrade(config, "0009_customer_completion")
         command.upgrade(config, "head")
@@ -90,6 +90,39 @@ def test_timing_workflow_postgresql(postgres_engine, monkeypatch):
 
 def test_qr_workflow_postgresql(postgres_engine, monkeypatch):
     qr_workflow(postgres_engine, monkeypatch)
+
+
+def test_paid_subscription_migration_and_concurrency(postgres_engine):
+    from test_admin_controls import admin_fixture, client
+    from app.subscriptions import local_today
+    cfg = Config("alembic.ini")
+    command.downgrade(cfg, "0012_attendance_qr")
+    today = local_today()
+    with postgres_engine.begin() as db:
+        customer = db.scalar(text("SELECT id FROM customers WHERE email='legacy@example.test'"))
+        statement = text("INSERT INTO subscriptions (customer_id,plan_name,price_rupees,credits,starts_on,ends_on,confirmed_at) "
+                         "VALUES (:customer,'Legacy Plan',100,2,:starts,:ends,:paid) RETURNING id")
+        paid = db.scalar(statement, {"customer": customer, "starts": today-timedelta(days=2),
+                "ends": today-timedelta(days=1), "paid": datetime.now(IST)})
+        pending = db.scalar(statement, {"customer": customer, "starts": today,
+                "ends": today+timedelta(days=1), "paid": None})
+    command.upgrade(cfg, "head")
+    with postgres_engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM subscriptions WHERE customer_id=:customer"), {"customer": customer}) == 1
+        assert db.scalar(text("SELECT subscription_id FROM subscription_payment_requests WHERE id=:paid"), {"paid": paid}) == paid
+        assert db.scalar(text("SELECT subscription_id FROM subscription_payment_requests WHERE id=:pending"), {"pending": pending}) is None
+    _, buyer_id, _ = admin_fixture(postgres_engine)
+    with client("customer") as buyer:
+        requests = [buyer.post("/api/customer/subscriptions", json={"plan": plan, "starts_on": str(today)}).json()["id"]
+                    for plan in ("starter", "standard")]
+        assert min(requests) > max(paid, pending)
+    def confirm(request_id):
+        with client("admin") as manager:
+            return manager.post(f"/api/admin/counter-payments/{request_id}/confirm").status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(confirm, requests)) == [200, 409]
+    with postgres_engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM subscriptions WHERE customer_id=:buyer"), {"buyer": buyer_id}) == 1
 
 
 def test_legacy_timing_migration_postgresql(postgres_engine):

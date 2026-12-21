@@ -40,10 +40,12 @@
 
 - QR attendance (feature/qr-attendance): customer QR generation, staff camera/scanner verification with manual fallback, and responsive staff sidebar. Migration 0012 applied locally with approval; API database health 200. All 62 automated tests, including isolated PostgreSQL concurrency tests, and desktop/tablet/phone browser checks passed. Physical camera scanning remains to be checked on a device.
 
+- Subscription payment rules: unpaid requests moved out of the subscription model, active-plan purchases blocked and concurrent confirmations serialized. With owner approval, backed up local PostgreSQL, removed two verified unpaid records and applied migration 0013; both paid subscriptions and existing bookings preserved. All 63 automated tests, build, npm audit and desktop/tablet/phone browser checks passed.
+
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.
-- Confirm payment before activation. Reject overlaps. Upcoming plans start on the selected date. Keep regular paid orders separate.
+- Create subscriptions only after confirmed payment; unpaid checkout requests stay separate. Block purchases during an active plan and reject overlaps with paid plans. Upcoming plans start on the selected date. Captured conflicting payments require admin review. Keep regular paid orders separate.
 - Lunch defaults to 13:00–15:00 IST; cancellation cutoff 11:00, reminder 10:00. Admin timing changes take effect on future dates with a fixed two-hour cutoff. Rolling seven-day bookings and planned skips stay within validity. Charge once after cutoff; eligible skips preserve credits without extending validity. Restore only a proven erroneous debit. Attendance never charges again.
 - Worker starts prospectively and settles existing due bookings on restart. Unrecorded past meals receive no automatic debit.
 - Customer sees own data. Admin provisioning is separate. Administrators can deactivate customers/staff and revoke sessions; admin accounts are protected. Plan edits apply to new purchases only.
