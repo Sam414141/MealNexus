@@ -1,3 +1,4 @@
+import ResponsiveTable from '../ResponsiveTable'
 import { useEffect, useState } from 'react'
 import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
@@ -93,13 +94,11 @@ export function MenuAdmin() {
             <button className="action-primary" disabled={busy}>Save food item</button></div>
         </form></section>}
       <div className="food-admin-layout"><section><h2>Food item catalog</h2>
-        {!data.catalog.length ? <p>Add your first food item.</p> : <div className="payment-table-wrap"><table className="payment-table">
-          <thead><tr><th>Dish</th><th>Category</th><th>Price</th><th>Include</th><th>Available</th><th>Action</th></tr></thead>
-          <tbody>{data.catalog.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.category}</td><td>{rupees(item.price_rupees)}</td>
+        {!data.catalog.length ? <p>Add your first food item.</p> : <ResponsiveTable columns={['Dish', 'Category', 'Price', 'Include', 'Available', 'Action']}>{data.catalog.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.category}</td><td>{rupees(item.price_rupees)}</td>
             <td><input aria-label={'Include ' + item.name} type="checkbox" checked={selected.includes(item.id)} disabled={busy} onChange={e => include(item.id, e.target.checked)} /></td>
             <td><input aria-label={item.name + ' available'} type="checkbox" checked={selected.includes(item.id) && !unavailable.includes(item.id)}
               disabled={busy || !selected.includes(item.id)} onChange={e => setUnavailable(previous => e.target.checked ? previous.filter(id => id !== item.id) : [...previous, item.id])} /></td>
-            <td><button className="action-outline" disabled={busy} onClick={() => edit(item)}>Edit</button></td></tr>)}</tbody></table></div>}
+            <td><button className="action-outline" disabled={busy} onClick={() => edit(item)}>Edit</button></td></tr>)}</ResponsiveTable>}
       </section><section className="food-publish"><h2>Daily menu preview</h2>
         <span className={'payment-status ' + (data.published ? 'paid' : 'pending')}>{data.published ? 'Published' : 'Unpublished'}</span>
         <label>Target date<input type="date" value={data.service_date} min={data.today} disabled={busy} onChange={e => {
@@ -143,13 +142,12 @@ export function RegularOrdersAdmin() {
       <section><div className="payment-heading"><h2>Regular orders</h2><label>Payment status<select value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="all">All orders</option><option value="paid">Paid</option><option value="pending">Pending</option></select></label></div>
         {error && <p className="inline-error">{error}</p>}
-        {visible.length ? <div className="payment-table-wrap"><table className="payment-table"><thead><tr><th>Reference</th><th>Customer</th><th>Items</th><th>Service</th><th>Total</th><th>Payment</th><th>Action</th></tr></thead>
-          <tbody>{visible.map(row => <tr key={row.id}><td>ORD-{row.id} · {formatDate(row.service_date)}</td><td>{row.customer_name}</td>
+        {visible.length ? <ResponsiveTable columns={['Reference', 'Customer', 'Items', 'Service', 'Total', 'Payment', 'Action']}>{visible.map(row => <tr key={row.id}><td>ORD-{row.id} · {formatDate(row.service_date)}</td><td>{row.customer_name}</td>
             <td>{row.lines.map(line => line.name + ' × ' + line.quantity).join(', ')}{row.instructions && <p>{row.instructions}</p>}</td>
             <td>{row.fulfillment === 'dine_in' ? 'Dine-in' : 'Takeaway'}</td>
             <td>{rupees(row.total_rupees)}</td><td>{row.payment_status === 'paid' ? 'Paid' : 'Pending'} · {row.payment_method === 'counter' ? 'Counter' : 'Razorpay Test'}</td>
             <td>{row.payment_status === 'pending' && row.payment_method === 'counter' && row.service_date === data.today &&
-              <button className="action-outline" disabled={busy} onClick={() => setSelected(row)}>Confirm receipt</button>}</td></tr>)}</tbody></table></div> : <p>No matching orders.</p>}
+              <button className="action-outline" disabled={busy} onClick={() => setSelected(row)}>Confirm receipt</button>}</td></tr>)}</ResponsiveTable> : <p>No matching orders.</p>}
         {selected && <div className="credit-reason"><h2>Confirm payment</h2><p>Confirm receipt of {rupees(selected.total_rupees)} for ORD-{selected.id}.</p>
           <button className="action-outline" disabled={busy} onClick={() => setSelected(null)}>Cancel</button>
           <button className="action-primary" disabled={busy} onClick={confirm}>Confirm received payment</button></div>}

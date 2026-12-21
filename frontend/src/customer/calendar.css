@@ -7,7 +7,9 @@
 .calendar-info { display:flex; align-items:flex-start; gap:10px; padding:14px 16px; background:#e6eee7; border-radius:10px; color:#04442f; }
 .calendar-info svg { flex-shrink:0; margin-top:2px; }
 .calendar-info p { margin:0; }
-.calendar-layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(230px,1fr); gap:16px; align-items:start; }
+.calendar-layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(230px,1fr); gap:12px 16px; align-items:start; grid-template-areas:"calendar detail" "legend detail"; }
+.calendar-panel { grid-area:calendar; }
+.calendar-detail { grid-area:detail; }
 .calendar-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:20px; }
 .calendar-heading div { display:flex; gap:6px; }
 .calendar-heading button { margin:0; padding:6px; display:grid; place-items:center; }
@@ -27,7 +29,7 @@
 .portal .reversed,.calendar-legend .reversed { background:#e8e1f5; color:#4d3677; }
 .portal .awaiting_charge,.calendar-legend .awaiting_charge { background:#f8e6dc; color:#793d21; }
 .portal .unavailable,.calendar-legend .unavailable { background:#edf0ed; color:#59645c; }
-.calendar-legend { display:flex; flex-wrap:wrap; gap:10px 16px; margin-top:16px; color:#404943; font-size:12px; }
+.calendar-legend { grid-area:legend; display:flex; flex-wrap:wrap; gap:8px 12px; color:#404943; font-size:12px; }
 .calendar-legend span { display:flex; align-items:center; gap:5px; }
 .calendar-legend i { display:block; width:12px; height:12px; border:1px solid #c0c9c2; border-radius:3px; }
 .meal-badge { display:inline-block; padding:5px 10px; border-radius:14px; margin:10px 0; white-space:nowrap; }
@@ -36,18 +38,26 @@
 .calendar-detail dd { margin:0; text-align:right; font-weight:500; }
 .calendar-detail form { border-top:1px solid #c0c9c2; padding-top:16px; }
 .calendar-detail form button { width:100%; }
+.portal .calendar-skip-status { margin-top:12px; }
 .credit-review .payment-heading { flex-wrap:wrap; }
 .credit-review .payment-heading select { width:auto; }
 .credit-reason { border:1px solid #c0c9c2; padding:16px; border-radius:10px; margin-top:16px; }
 .credit-reason textarea { resize:vertical; min-height:86px; }
 .credit-reason button { margin-right:8px; }
-@media (max-width:1200px) { .calendar-layout { grid-template-columns:1fr; } }
+@media (max-width:1200px) { .calendar-layout { grid-template-columns:1fr; grid-template-areas:"calendar" "detail" "legend"; } }
 @media (max-width:650px) {
-  .calendar-summary { grid-template-columns:1fr; gap:8px; }
+  .calendar-summary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .calendar-summary section:first-child { grid-column:1/-1; }
+  .calendar-summary section { padding:10px; }
+  .calendar-summary strong { font-size:15px; margin-top:4px; }
+  .calendar-summary h2 { font-size:14px; }
+  .calendar-summary svg { width:16px; height:16px; }
+  .calendar-info { padding:10px; font-size:13px; }
   .meal-calendar .calendar-panel { padding:12px; }
   .calendar-grid { gap:3px; font-size:12px; }
-  .portal .calendar-day { padding:4px; min-height:60px; }
-  .calendar-day small { font-size:9px; white-space:nowrap; }
+  .portal .calendar-day { padding:3px; min-height:52px; align-items:center; text-align:center; }
+  .calendar-day small { font-size:11px; white-space:nowrap; }
+  .portal .calendar-heading button { min-width:44px; min-height:44px; }
   .calendar-status-full { display:none; }
   .calendar-status-compact { display:inline; }
   .calendar-detail { padding:16px; }

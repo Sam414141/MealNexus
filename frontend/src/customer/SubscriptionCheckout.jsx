@@ -106,10 +106,12 @@ function CheckoutForm({ data, planKey, plan }) {
           <div><dt>Default service</dt><dd>{serviceModeLabels[serviceMode]}</dd></div>
           {serviceMode === 'tiffin' && <div><dt>Demo delivery</dt><dd>Free</dd></div>}
         </dl>
-        <div className="checkout-total"><b>Total Payable</b><strong>{rupees(plan.price_rupees)}</strong></div>
-        <button className="action-primary" disabled={busy || !!conflict || !end || start < data.today || serviceUnavailable}>
-          {busy ? 'Processing…' : method === 'razorpay' ? 'Pay with Razorpay (Test)' : 'Confirm counter payment request'}
-        </button>
+        <div className="checkout-payment-bar">
+          <div className="checkout-total"><b>Total Payable</b><strong>{rupees(plan.price_rupees)}</strong></div>
+          <button className="action-primary" disabled={busy || !!conflict || !end || start < data.today || serviceUnavailable}>
+            {busy ? 'Processing…' : method === 'razorpay' ? 'Pay with Razorpay (Test)' : 'Confirm counter payment request'}
+          </button>
+        </div>
         {error && <p className="checkout-error">{error}</p>}
         <p>Skipping eligible meals does not extend this plan’s fixed validity.</p>
       </section>

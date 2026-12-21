@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useToast, useToastState } from '../feedback/ToastProvider'
+import { useToastState } from '../feedback/ToastProvider'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
 import CustomerSidebar from './CustomerSidebar'
@@ -19,7 +19,6 @@ function inclusiveDays(start, end) {
 
 export default function Dashboard() {
   const navigate = useNavigate()
-  const { notify, clear } = useToast()
   const [customer, setCustomer] = useState(null)
   const [plan, setPlan] = useState(null)
   const [upcoming, setUpcoming] = useState([])
@@ -32,7 +31,6 @@ export default function Dashboard() {
   const [unread, setUnread] = useState(0)
   const [error, setError] = useToastState()
   const [attempt, setAttempt] = useState(0)
-  const [signingOut, setSigningOut] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     api.get('/customer/dashboard', { signal: controller.signal }).then(({ data }) => {
@@ -56,19 +54,6 @@ export default function Dashboard() {
     })
     return () => controller.abort()
   }, [attempt, navigate])
-
-  async function signOut() {
-    setSigningOut(true)
-    try {
-      await api.post('/auth/signout')
-      clear()
-      notify('Signed out successfully.', 'info')
-      navigate('/signin', { replace: true })
-    } catch (err) {
-      setError(authError(err))
-      setSigningOut(false)
-    }
-  }
 
   if (!customer) return <main className="portal-loading"><h1>Customer dashboard</h1>
     <p role="status">{error || 'Checking your session…'}</p>
@@ -94,6 +79,16 @@ export default function Dashboard() {
           {featured ? featured.plan_name + ' · ' + (featured.status === 'scheduled' ? 'Upcoming' : statusLabels[featured.status]) : 'No active plan'}
         </span>
       </div>
+      {plan && todayMeal && <section><h2>Today's meal</h2>
+        <p>{serviceModeLabels[todayMeal.service_mode]} · {mealLabels[todayMeal.status]}</p>
+        {attendanceMeal ? <AttendanceQr key={attendanceMeal.booking_reference} meal={attendanceMeal} /> : <>
+          {todayMeal.service_mode === 'dine_in' && todayMeal.can_change_service && <p>Attendance QR becomes available after the meal credit is charged.</p>}
+          {todayMeal.pickup_code && <p>Pickup code: <b>{todayMeal.pickup_code}</b></p>}
+          {todayMeal.handover_status && <p>Handover: {todayMeal.handover_status.replaceAll('_', ' ')}</p>}
+          {todayMeal.delivery_address && <p>Delivery address: {todayMeal.delivery_address}</p>}
+        </>}
+        <p><Link to={'/customer/calendar/' + plan.id + '/' + todayMeal.date}>View meal details</Link></p>
+      </section>}
       <div className="portal-stats">{summary.map(([label, value, icon]) =>
         <article key={label}><img src={icon} width="20" height="20" alt="" /><h2>{label}</h2><strong>{value}</strong></article>)}</div>
       {upcoming.length > 0 && <section className="dashboard-subscriptions">
@@ -108,26 +103,10 @@ export default function Dashboard() {
         </ul>
         <Link to="/customer/plans">View subscriptions and payment status</Link>
       </section>}
-      <div className="portal-columns">
-        <section><h2>Next Scheduled Lunch</h2><p>{nextMeal ? formatDate(nextMeal.date) + ' · ' +
+      <section><h2>Next Scheduled Lunch</h2><p>{nextMeal ? formatDate(nextMeal.date) + ' · ' +
           new Date(nextMeal.service_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) +
           (nextMeal.service_end_at ? ' – ' + new Date(nextMeal.service_end_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) : '') + ' IST' : 'You have no scheduled lunches.'}</p>
           <p><Link to={plan || nextPlan ? '/customer/calendar' : '/customer/plans'}>{plan || nextPlan ? 'Open meal calendar' : 'Browse meal plans'}</Link></p></section>
-        <section id="account"><h2>My account</h2><p>{customer.full_name}</p>
-          <p><Link to="/customer/profile">Manage profile</Link></p>
-          <button onClick={signOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
-          {error && <p className="inline-error">{error}</p>}</section>
-      </div>
-      {plan && todayMeal && <section><h2>Today's meal</h2>
-        <p>{serviceModeLabels[todayMeal.service_mode]} · {mealLabels[todayMeal.status]}</p>
-        {attendanceMeal ? <AttendanceQr key={attendanceMeal.booking_reference} meal={attendanceMeal} /> : <>
-          {todayMeal.service_mode === 'dine_in' && todayMeal.can_change_service && <p>Attendance QR becomes available after the meal credit is charged.</p>}
-          {todayMeal.pickup_code && <p>Pickup code: <b>{todayMeal.pickup_code}</b></p>}
-          {todayMeal.handover_status && <p>Handover: {todayMeal.handover_status.replaceAll('_', ' ')}</p>}
-          {todayMeal.delivery_address && <p>Delivery address: {todayMeal.delivery_address}</p>}
-        </>}
-        <p><Link to={'/customer/calendar/' + plan.id + '/' + todayMeal.date}>View meal details</Link></p>
-      </section>}
       <section id="activity"><h2>Recent Activity &amp; Notifications</h2>
         {notifications.length ? <NoticeList items={notifications} /> : activity.length ? <ul className="subscription-list">{activity.map(day => <li key={day.date}>
           <b>{formatDate(day.date)}</b><span>{day.status === 'charged' ? '1 credit used' : day.status === 'reversed' ? 'Credit restored' : 'Lunch skipped'}</span>

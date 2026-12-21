@@ -6,6 +6,9 @@
 .portal h2 { font-size:18px; margin:0; }
 .portal p { margin:6px 0 0; color:#404943; }
 .portal-sidebar { display:flex; flex-direction:column; gap:24px; background:white; padding:16px; border-right:1px solid #c0c9c2; }
+.portal-sidebar-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.portal-menu-content { display:flex; flex-direction:column; flex:1; gap:24px; }
+.portal .portal-menu-toggle { display:none; }
 .portal-brand { display:flex; align-items:center; gap:8px; padding:4px 8px; font-size:18px; }
 .portal-brand span { display:grid; place-items:center; background:#04442f; width:36px; height:36px; border-radius:8px; }
 .portal small { display:block; font:12px/16px 'Instrument Sans',sans-serif; }
@@ -25,18 +28,21 @@
 .portal article img { float:right; }
 .portal article strong { display:block; font:400 36px/1.2 Alata,sans-serif; margin-top:14px; }
 .portal article:nth-child(3) strong { font-size:16px; overflow-wrap:anywhere; }
-.portal-columns { display:grid; grid-template-columns:2fr 1fr; gap:16px; }
 .portal button { border:1px solid #c0c9c2; background:white; color:#04442f; padding:8px 16px; border-radius:8px; margin-top:16px; font:inherit; cursor:var(--fork-cursor),pointer; }
 @media(max-width:900px) {
   .portal { grid-template-columns:1fr; align-content:start; }
-  .portal-sidebar { border:0; border-bottom:1px solid #c0c9c2; gap:10px; }
-  .portal nav { display:flex; flex-wrap:wrap; }
-  .portal-identity { display:none; }
+  .portal-sidebar { border:0; border-bottom:1px solid #c0c9c2; gap:12px; padding:10px 16px; }
+  .portal .portal-menu-toggle { display:grid; place-items:center; width:44px; height:44px; margin:0; padding:0; }
+  .portal-menu-content { display:none; gap:12px; }
+  .portal-menu-content[data-open="true"] { display:flex; }
+  .portal-sidebar nav a { min-height:44px; }
+  .portal-identity { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0; padding:12px 8px 0; }
+  .portal-identity button { margin:0; min-height:44px; flex:none; }
   .portal-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media(max-width:540px) {
   .portal-main { padding:16px; gap:16px; }
   .portal-heading { align-items:start; flex-direction:column; }
-  .portal-columns,.password-pair { grid-template-columns:1fr; }
+  .password-pair { grid-template-columns:1fr; }
   .portal article { padding:14px; min-height:108px; }
 }

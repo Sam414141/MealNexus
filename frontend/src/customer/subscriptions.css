@@ -105,11 +105,23 @@
 .payment-heading label { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: wrap; }
 .payment-panel { min-width: 0; }
 .payment-table-wrap { max-width: 100%; overflow-x: auto; }
-.payment-identity button { display: block; }
 .payment-table { border-collapse: collapse; width: 100%; min-width: 710px; text-align: left; font-size: 13px; }
 .payment-table th, .payment-table td { border-bottom: 1px solid #e0e5e0; padding: 12px 8px; }
 .payment-table th { color: #404943; font-size: 12px; font-weight: 500; }
 .payment-table .action-outline { white-space: nowrap; font-size: 12px; min-height: 34px; padding: 6px 10px; }
+.responsive-cell-label { display:none; }
+@media(max-width:900px) {
+  .responsive-table { display:block; min-width:0; }
+  .responsive-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .responsive-table tbody { display:grid; gap:10px; margin-top:12px; }
+  .responsive-table tbody tr { display:block; border:1px solid #c0c9c2; border-radius:8px; padding:4px 10px; }
+  .responsive-table td { display:grid; grid-template-columns:minmax(0, 36%) minmax(0,1fr); align-items:start; gap:8px; padding:8px 0; overflow-wrap:anywhere; }
+  .responsive-table td:last-child { border-bottom:0; }
+  .responsive-cell-label { display:block; color:#404943; font-size:12px; font-weight:500; }
+  .responsive-cell-content { min-width:0; }
+  .responsive-table .admin-actions { min-width:0; }
+  .responsive-table .action-outline, .responsive-table button { white-space:normal; min-height:44px; max-width:100%; margin:0; }
+}
 .payment-panel > p { font-size: 12px; }
 .payment-notice { color: #04442f; }
 .payment-confirm { border: 1px solid #c0c9c2; background: #eef2ed; border-radius: 8px; padding: 16px; margin-top: 16px; }
@@ -119,12 +131,13 @@
   .portal .plan-card { padding: 16px; }
   .portal .plan-card.plan-featured { padding: 15px; }
 }
-@media (max-width: 900px) {
-  .portal .payment-identity { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .portal .payment-identity button { flex: none; margin-top: 0; }
-}
 @media (max-width: 760px) {
   .plan-grid, .checkout-grid { grid-template-columns: 1fr; }
+  .checkout-main:has(.checkout-payment-bar) { padding-bottom:calc(120px + env(safe-area-inset-bottom, 0px)); }
+  .checkout-payment-bar { position:fixed; z-index:10; bottom:0; left:0; right:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background:white; border-top:1px solid #c0c9c2; display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:12px; }
+  .checkout-payment-bar .checkout-total { border:0; padding:0; margin:0; display:grid; gap:4px; font-size:12px; }
+  .checkout-payment-bar .checkout-total strong { font-size:24px; }
+  .checkout-payment-bar button { min-height:48px; margin:0; white-space:normal; }
   .portal .plan-card { min-height: 0; }
   .plan-intro { min-height: 0; }
   .checkout-header { padding: 12px 16px; }

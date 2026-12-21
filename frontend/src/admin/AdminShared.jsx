@@ -1,5 +1,6 @@
 import { Link, NavLink } from 'react-router-dom'
 import AdminSidebar from './AdminSidebar'
+import ResponsiveTable from '../ResponsiveTable'
 
 export function AdminShell({ data, title, subtitle, error, refresh, children, action }) {
   if (!data) return <main className="portal-loading"><h1>{title}</h1>
@@ -19,9 +20,7 @@ export function AdminTabs() {
 }
 
 export function Table({ columns, children, empty, hasRows }) {
-  return hasRows ? <div className="payment-table-wrap"><table className="payment-table admin-table">
-    <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
-    <tbody>{children}</tbody></table></div> : <p>{empty || 'No records to display.'}</p>
+  return hasRows ? <ResponsiveTable columns={columns} className="admin-table">{children}</ResponsiveTable> : <p>{empty || 'No records to display.'}</p>
 }
 
 export function Tag({ tone, children }) {

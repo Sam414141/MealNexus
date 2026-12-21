@@ -42,6 +42,8 @@
 - Service preferences: checkout defaults, cutoff-locked daily overrides, free demo tiffin and admin-managed delivery PIN codes. Migration 0014 applied with approval and a verified backup; existing subscriptions, bookings and credits preserved. All 67 automated tests, build, npm audit and responsive checkout/admin/daily preference workflows passed. Configure eligible PIN codes in Delivery Settings.
 - Shared toasts across all workspaces, including new customer notifications, payments and attendance. Login copy simplified and login/registration errors use toast-only feedback. Final checks: 35 backend and 32 frontend tests, build, responsive workflows, Gitleaks, Semgrep (72 files), Trivy npm, npm audit, Python OSV and pip check passed.
 
+- Mobile UI cleanup (items 1–8): compact role navigation, priority meal/QR, responsive tables, fixed checkout/cart actions, clearer calendar and staff attendance/kitchen layouts. Verified at phone, tablet and desktop widths with disposable data, including manual attendance. Pre-push: 32 frontend tests, build, governance, Gitleaks, Trivy npm and npm audit passed. Native Semgrep stalled on Windows; independent review of both local rules found zero issues across 87 source files.
+
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.

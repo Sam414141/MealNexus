@@ -23,6 +23,7 @@
 .food-order-layout,.food-admin-layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(260px,1fr); align-items:start; gap:16px; }
 .food-order-layout .food-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .food-cart,.food-publish { min-width:0; }
+.food-cart-bar { display:none; }
 .food-cart ul { padding:0; list-style:none; margin:16px 0; }
 .food-cart li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid #e3e8e3; }
 .cart-quantity { display:flex; align-items:center; gap:8px; }
@@ -52,6 +53,14 @@
   .food-admin-layout { grid-template-columns:1fr; }
 }
 @media(max-width:850px) { .food-order-layout { grid-template-columns:1fr; } .food-heading-actions { justify-items:start; } }
+@media(max-width:850px) {
+  .food-portal.has-cart-bar { padding-bottom:calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .food-cart-bar { position:fixed; z-index:10; bottom:0; left:0; right:0; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background:white; border-top:1px solid #c0c9c2; }
+  .food-cart-bar strong { display:block; font-size:22px; color:#04442f; }
+  .portal .food-cart-bar button { margin:0; min-height:44px; gap:8px; }
+  .portal .cart-quantity button { min-width:44px; min-height:44px; }
+  .food-cart h2 { scroll-margin-top:12px; }
+}
 @media(max-width:540px) {
   .food-grid,.food-order-layout .food-grid,.food-editor,.meal-detail-stats { grid-template-columns:1fr; }
   .food-search { min-width:0; width:100%; }

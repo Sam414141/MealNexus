@@ -36,6 +36,7 @@ export default function FoodMenu({ ordering = false }) {
   const [instructions, setInstructions] = useState('')
   const [busy, setBusy] = useState(false)
   const requestId = useRef(null)
+  const cartHeading = useRef(null)
   const title = ordering ? 'Regular Food Order & Cart' : "Today's Daily Menu"
   const items = data?.items || []
   const categories = ['All items', ...new Set(items.map(item => item.category))]
@@ -47,6 +48,7 @@ export default function FoodMenu({ ordering = false }) {
   const cartItems = Object.entries(cart).map(([id, quantity]) => ({ item: byId.get(Number(id)), quantity, id: Number(id) }))
   const validCart = cartItems.length > 0 && cartItems.every(({ item }) => item?.available)
   const total = cartItems.reduce((sum, { item, quantity }) => sum + (item?.price_rupees || 0) * quantity, 0)
+  const cartCount = cartItems.reduce((sum, { quantity }) => sum + quantity, 0)
 
   function changeQuantity(id, amount) {
     requestId.current = null
@@ -100,7 +102,7 @@ export default function FoodMenu({ ordering = false }) {
   }
 
   return <div className="portal subscription-portal"><CustomerSidebar customer={data.customer} />
-    <main className="portal-main food-portal">
+    <main className={'portal-main food-portal' + (ordering && cartCount > 0 ? ' has-cart-bar' : '')}>
       <header className="portal-heading"><div><h1>{title}</h1>
         <p>{ordering ? 'Order extra dishes or standalone meals, separately payable from subscription credits.' :
           formatDate(data.today) + ' · Lunch menu'} · Service {data.service_time} – {data.service_end} IST</p></div>
@@ -120,7 +122,7 @@ export default function FoodMenu({ ordering = false }) {
             </FoodCard>)}
             {!visible.length && <p>No matching dishes.</p>}
           </div>
-          {ordering && <section className="food-cart"><h2>Your cart</h2><p>Regular order</p>
+          {ordering && <section className="food-cart"><h2 tabIndex={-1} ref={cartHeading}>Your cart</h2><p>Regular order</p>
             {cartItems.length ? <ul>{cartItems.map(({ id, item, quantity }) => <li key={id}>
               <div><b>{item?.name || 'Unavailable dish'}</b><small>{item ? rupees(item.price_rupees) : 'Unavailable'} × {quantity}</small></div>
               <div className="cart-quantity"><button type="button" aria-label={'Remove one ' + (item?.name || 'dish')} disabled={busy} onClick={() => changeQuantity(id, -1)}>−</button>
@@ -138,6 +140,13 @@ export default function FoodMenu({ ordering = false }) {
             </form>
           </section>}
         </div>
+        {ordering && cartCount > 0 && <div className="food-cart-bar">
+          <div aria-live="polite"><small>{cartCount} {cartCount === 1 ? 'item' : 'items'}</small><strong>{rupees(total)}</strong></div>
+          <button className="action-primary" type="button" onClick={() => {
+            cartHeading.current?.focus({ preventScroll: true })
+            cartHeading.current?.scrollIntoView({ block: 'start' })
+          }}><ShoppingBag size={18} aria-hidden="true" />View cart</button>
+        </div>}
         {sides.length > 0 && <section><h2>Included &amp; Add-on Items</h2>
           <div className="food-side-grid">{sides.map(item => <div key={item.id}><b>{item.name}</b>
             <span>{rupees(item.price_rupees)}</span>{!item.available && <small>Unavailable today</small>}</div>)}</div></section>}

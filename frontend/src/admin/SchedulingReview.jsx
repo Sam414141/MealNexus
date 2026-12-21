@@ -1,3 +1,4 @@
+import ResponsiveTable from '../ResponsiveTable'
 import { useEffect, useState } from 'react'
 import { useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { useNavigate } from 'react-router-dom'
@@ -82,15 +83,12 @@ export default function SchedulingReview() {
           </select></label></div>
         <p>Today's lunch {data.service_time} – {data.service_end} IST. Credits are deducted after each booking's cancellation cutoff.</p>
         {error && <p className="checkout-error">{error}</p>}
-        {visible.length ? <div className="payment-table-wrap"><table className="payment-table">
-          <thead><tr><th>Customer</th><th>Meal date</th><th>Cutoff (IST)</th><th>Status</th><th>Balance</th><th>Action</th></tr></thead>
-          <tbody>{visible.map(row => <tr key={row.id}><td>{row.customer_name} · MN-C{row.customer_id}</td>
+        {visible.length ? <ResponsiveTable columns={['Customer', 'Meal date', 'Cutoff (IST)', 'Status', 'Balance', 'Action']}>{visible.map(row => <tr key={row.id}><td>{row.customer_name} · MN-C{row.customer_id}</td>
             <td>{formatDate(row.date)}</td><td>{new Date(row.cutoff_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })}</td>
             <td><span className={'meal-badge ' + row.status}>{mealLabels[row.status]}</span></td>
             <td>{row.remaining_credits}</td><td>{row.correction_allowed ?
               <button className="action-outline" disabled={busy} onClick={() => { setSelected(row); setReason('') }}>Review debit</button> :
-              row.correction_reason || '—'}</td></tr>)}</tbody>
-        </table></div> : <p>No records to display.</p>}
+              row.correction_reason || '—'}</td></tr>)}</ResponsiveTable> : <p>No records to display.</p>}
         {selected && <form className="credit-reason" onSubmit={restore}>
           <h2>Review credit deduction</h2><p>{selected.customer_name} · {formatDate(selected.date)}</p>
           <p>Recorded on-time skip, active plan and an existing debit qualify this transaction for a single credit restoration.</p>

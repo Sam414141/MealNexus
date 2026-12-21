@@ -1,3 +1,4 @@
+import ResponsiveTable from '../ResponsiveTable'
 import { useEffect, useState } from 'react'
 import { useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { CalendarDays, ChevronLeft, ChevronRight, Info, Utensils } from 'lucide-react'
@@ -10,8 +11,8 @@ import './subscriptions.css'
 import './calendar.css'
 
 const compactMealLabels = {
-  scheduled: 'Sched.', available: 'Next', skipped: 'Skip', charged: 'Used',
-  reversed: 'Rest.', unavailable: 'N/A', awaiting_charge: 'Late',
+  scheduled: 'Sch.', available: 'Next', skipped: 'Skip', charged: 'Used',
+  reversed: 'Rest', unavailable: 'N/A', awaiting_charge: 'Late',
 }
 
 const timeLabel = value => new Intl.DateTimeFormat('en-IN', {
@@ -160,9 +161,6 @@ export default function MealCalendar() {
                 </button>
               })}
             </div>
-            <div className="calendar-legend">
-              {Object.entries(mealLabels).map(([status, label]) => <span key={status}><i className={status} />{label}</span>)}
-            </div>
           </section>
           <section className="calendar-detail">
             <h2>{chosen ? formatDate(chosen.date) : 'Select a meal date'}</h2>
@@ -171,24 +169,24 @@ export default function MealCalendar() {
                 <dt>Skip cutoff</dt><dd>{timeLabel(chosen.cutoff_at)}</dd>
                 <dt>Credits used</dt><dd>{chosen.status === 'charged' ? '1' : '0'}</dd></dl>
               <Link className="action-outline" to={'/customer/calendar/' + plan.id + '/' + chosen.date}>Meal details</Link>
-              <form onSubmit={submitSkip}>
+              {chosen.can_skip ? <form onSubmit={submitSkip}>
                 <h2>Plan a skip</h2><p>Skip the selected lunch or a range of dates.</p>
                 <label htmlFor="skip-end">Skip through (inclusive)</label>
                 <input id="skip-end" type="date" min={selected} max={plan.ends_on} value={rangeEnd}
                   disabled={!chosen.can_skip || busy} onChange={event => setRangeEnd(event.target.value)} required />
                 <button className="action-primary" disabled={!rangeValid || busy}>
                   {busy ? 'Recording…' : 'Confirm skip'}</button>
-                {!chosen.can_skip && <p>{chosen.status === 'skipped' ? 'Skip already recorded.' : 'This date is unavailable for skipping.'}</p>}
-              </form>
+              </form> : <p className="calendar-skip-status">{chosen.status === 'skipped' ? 'Skip already recorded.' : 'This date is unavailable for skipping.'}</p>}
             </>}
             {error && <p className="checkout-error">{error}</p>}
           </section>
+          <div className="calendar-legend" aria-label="Calendar status guide">
+            {Object.entries(mealLabels).map(([status, label]) => <span key={status}><i className={status} />{label}</span>)}
+          </div>
         </div>
-        <section><h2>Skip history</h2>{history.length ? <div className="payment-table-wrap">
-          <table className="payment-table"><thead><tr><th>Meal date</th><th>Requested</th><th>Status</th></tr></thead>
-            <tbody>{history.map(day => <tr key={day.date}><td>{formatDate(day.date)}</td>
+        <section><h2>Skip history</h2>{history.length ? <ResponsiveTable columns={['Meal date', 'Requested', 'Status']}>{history.map(day => <tr key={day.date}><td>{formatDate(day.date)}</td>
               <td>{new Date(day.skip_requested_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td>
-              <td>{mealLabels[day.status]}</td></tr>)}</tbody></table></div> : <p>No skipped meals yet.</p>}</section>
+              <td>{mealLabels[day.status]}</td></tr>)}</ResponsiveTable> : <p>No skipped meals yet.</p>}</section>
       </>}
     </main>
   </div>

@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react'
-import { useToast, useToastMessage, useToastState } from '../feedback/ToastProvider'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { useId, useRef, useState } from 'react'
+import { useToast, useToastMessage } from '../feedback/ToastProvider'
+import { Link, NavLink } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, ClipboardCheck, PackageCheck, Utensils } from 'lucide-react'
-import { api, authError } from '../api/client'
+import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from '../customer/subscriptionUtils'
-import brand from '../customer/icons/brand.svg'
+import PortalSidebar from '../PortalSidebar'
 import AttendanceScanner from './AttendanceScanner'
 import '../customer/customer.css'
 import '../customer/subscriptions.css'
@@ -16,30 +16,12 @@ const kitchenLabels = { pending: 'Pending', preparing: 'Preparing', ready: 'Read
 const handoverLabels = { picked_up: 'Picked up', dispatched: 'Dispatched', delivered: 'Delivered', problem: 'Problem recorded' }
 
 function StaffShell({ staff, children }) {
-  const navigate = useNavigate()
-  const { notify, clear } = useToast()
-  const [error, setError] = useToastState()
-  async function signOut() {
-    try {
-      await api.post('/auth/signout')
-      clear()
-      notify('Signed out successfully.', 'info')
-      navigate('/signin', { replace: true })
-    } catch (err) {
-      setError(authError(err))
-    }
-  }
   return <div className="portal staff-portal">
-    <aside className="portal-sidebar staff-sidebar"><div className="portal-brand"><span><img src={brand} width="20" height="20" alt="" /></span>
-      <div>MealNexus<small>Staff Console</small></div></div>
-      <nav aria-label="Staff navigation">
+    <PortalSidebar title="Staff Console" label="Staff navigation" account={staff} role="Staff">
         <NavLink to="/staff/kitchen"><Utensils size={20} aria-hidden="true" />Kitchen Orders</NavLink>
         <NavLink to="/staff/attendance"><ClipboardCheck size={20} aria-hidden="true" />Verify Meal</NavLink>
         <NavLink to="/staff/handover"><PackageCheck size={20} aria-hidden="true" />Handover</NavLink>
-      </nav>
-      <div className="portal-identity staff-identity"><div>{staff.full_name} (Staff)<small><Link to="/account/security">Change password</Link></small></div>
-        <button onClick={signOut}>Sign out</button>{error && <p className="inline-error">{error}</p>}</div>
-    </aside>
+    </PortalSidebar>
     <main className="staff-main">{children}</main>
   </div>
 }
@@ -86,15 +68,15 @@ export function KitchenQueue() {
 
   if (!data) return <Loading title="Kitchen Preparation Queue" error={error} refresh={refresh} />
   return <StaffShell staff={data.staff}>
-    <div className="staff-heading"><div><h1>Kitchen Preparation Queue</h1><p>Committed orders for {formatDate(data.today)} · Pending → Preparing → Ready → Completed</p>
+    <div className="staff-heading staff-kitchen-heading"><div><h1>Kitchen Preparation Queue</h1><p>Committed orders for {formatDate(data.today)} <span className="staff-kitchen-workflow">· Pending → Preparing → Ready → Completed</span></p>
       <p>Lunch service {data.service_time} – {data.service_end} IST · Cancellation cutoff {data.cutoff} IST</p></div>
       <button className="action-outline" onClick={refresh} disabled={busy !== null}>Refresh</button></div>
     {!data.menu_available && <div className="staff-warning"><AlertCircle size={18} />Subscription lunch menu is missing or unpublished. Committed orders remain visible.</div>}
     <div className="staff-stats">
       <section><small>Committed orders today</small><strong>{orders.length}</strong><p>{subscriptionCount} subscription · {orders.length - subscriptionCount} regular paid</p></section>
-      <section><small>Pending / Preparing</small><strong>{waiting}</strong><p>Active in kitchen</p></section>
-      <section><small>Ready for service / handover</small><strong>{ready}</strong><p>Dine-in, takeaway and tiffin</p></section>
-      <section className="staff-forecast"><small>Tentative tomorrow forecast</small><strong>{data.tomorrow_forecast}</strong><p>Separate from committed queue</p></section>
+      <section><small>Pending / Preparing</small><strong>{waiting}</strong></section>
+      <section><small>Ready for service / handover</small><strong>{ready}</strong></section>
+      <section className="staff-forecast"><small>Tentative tomorrow forecast</small><strong>{data.tomorrow_forecast}</strong></section>
     </div>
     <section className="staff-panel"><div className="staff-heading"><h2>Today's committed orders</h2><small>One entry per committed order</small></div>
       {error && <p className="staff-error">{error}</p>}
@@ -125,7 +107,9 @@ export function AttendanceVerification() {
   const { notify } = useToast()
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [source, setSource] = useState('qr')
+  const methodsId = useId()
+  const [methodsOpen, setMethodsOpen] = useState(false)
+  const [source, setSource] = useState('camera')
   const verificationLock = useRef(false)
 
   function reportResult(response) {
@@ -135,10 +119,10 @@ export function AttendanceVerification() {
     notify(title, tone, detail)
   }
 
-  async function verifyRequest(path, body) {
+  async function verifyRequest(path, body, method) {
     if (verificationLock.current) return
     verificationLock.current = true
-    setSource(path.endsWith('/qr') ? 'qr' : 'manual')
+    setSource(method)
     setBusy(true)
     setError('')
     setResult(null)
@@ -154,24 +138,24 @@ export function AttendanceVerification() {
   }
   function verify(event) {
     event.preventDefault()
-    verifyRequest('/staff/attendance/verify', Object.fromEntries(new FormData(event.currentTarget)))
+    verifyRequest('/staff/attendance/verify', Object.fromEntries(new FormData(event.currentTarget)), 'manual')
   }
-  function verifyQr(token) {
+  function verifyQr(token, method = 'camera') {
     if (verificationLock.current) return
     if (!/^MNQR-[A-Za-z0-9_-]{43}$/.test(token)) {
-      setSource('qr')
+      setSource(method)
       setError('')
       reportResult({ result: 'invalid_qr' })
       return
     }
-    return verifyRequest('/staff/attendance/qr', { token })
+    return verifyRequest('/staff/attendance/qr', { token }, method)
   }
   function submitQr(event) {
     event.preventDefault()
     const form = event.currentTarget
     const token = new FormData(form).get('token').trim()
     form.reset()
-    verifyQr(token)
+    verifyQr(token, 'scanner')
   }
   if (!data) return <Loading title="Meal Attendance Verification" error={error} refresh={refresh} />
   const feedback = <>
@@ -187,12 +171,18 @@ export function AttendanceVerification() {
     <section className="staff-panel"><h2>Quick QR attendance</h2>
       <p>Scan the customer's attendance QR and confirm their identity in person.</p>
       <AttendanceScanner onScan={verifyQr} busy={busy} />
+    </section>
+    {source === 'camera' && feedback}
+    <button className="staff-methods-toggle action-outline" type="button" aria-expanded={methodsOpen} aria-controls={methodsId}
+      onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? 'Hide other verification methods' : 'Other verification methods'}</button>
+    <div className="staff-methods" id={methodsId} data-open={methodsOpen}>
+    <section className="staff-panel"><h2>External QR scanner</h2>
       <form className="staff-qr-input" onSubmit={submitQr}>
         <label>QR scanner input<input name="token" type="password" required maxLength={48} autoComplete="off" placeholder="Scan or paste attendance QR" disabled={busy} /></label>
         <button className="action-outline" disabled={busy}>Verify QR</button>
       </form>
     </section>
-    {source === 'qr' && feedback}
+    {source === 'scanner' && feedback}
     <section className="staff-panel"><h2>Manual booking verification</h2><form onSubmit={verify} onChange={() => setResult(null)}>
       <div className="staff-form-grid">
         <label>Customer name or phone<input name="customer" required maxLength={120} placeholder="Customer name or mobile" disabled={busy} /></label>
@@ -203,6 +193,7 @@ export function AttendanceVerification() {
       <button className="action-primary" disabled={busy}>{busy ? 'Verifying…' : 'Verify Attendance'}</button>
     </form></section>
     {source === 'manual' && feedback}
+    </div>
   </StaffShell>
 }
 
