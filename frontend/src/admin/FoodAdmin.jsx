@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from '../customer/subscriptionUtils'
 import AdminSidebar from './AdminSidebar'
+import FoodPhoto, { foodPhotoUrl } from '../customer/FoodPhoto'
 import '../customer/customer.css'
 import '../customer/subscriptions.css'
 import '../customer/food.css'
@@ -20,6 +21,9 @@ export function MenuAdmin() {
   const [editing, setEditing] = useState(null)
   const [draft, setDraft] = useState(blankItem)
   const [busy, setBusy] = useState(false)
+  const [photoData, setPhotoData] = useState(undefined)
+  const [photoPreview, setPhotoPreview] = useState('')
+  const [readingPhoto, setReadingPhoto] = useState(false)
   const showNotice = useToastMessage()
   const serviceDate = data?.service_date || date
 
@@ -34,16 +38,42 @@ export function MenuAdmin() {
     setEditing(item?.id || 'new')
     setDraft(item ? { name: item.name, description: item.description, category: item.category,
       price_rupees: String(item.price_rupees), subscription_lunch: item.subscription_lunch } : blankItem)
+    setPhotoData(undefined)
+    setPhotoPreview(foodPhotoUrl(item?.photo_id))
     setError('')
+  }
+
+  function choosePhoto(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      setError('Choose a JPEG, PNG or WebP photo up to 2 MB.')
+      return
+    }
+    setReadingPhoto(true)
+    const reader = new FileReader()
+    reader.onload = () => {
+      setPhotoPreview(reader.result)
+      setPhotoData(reader.result.split(',')[1])
+      setError('')
+      setReadingPhoto(false)
+    }
+    reader.onerror = () => {
+      setError('The photo could not be read. Choose it again.')
+      setReadingPhoto(false)
+    }
+    reader.readAsDataURL(file)
   }
 
   async function save(event) {
     event.preventDefault()
+    if (readingPhoto || busy) return
     setBusy(true)
     setError('')
     try {
       const { data: saved } = await api.post('/admin/menu/items' + (editing === 'new' ? '' : '/' + editing),
-        { ...draft, price_rupees: Number(draft.price_rupees) })
+        { ...draft, price_rupees: Number(draft.price_rupees), photo_base64: photoData }, { timeout: 30000 })
       setData(current => ({ ...current, catalog: editing === 'new' ? [...current.catalog, saved] :
         current.catalog.map(item => item.id === saved.id ? saved : item) }))
       setEditing(null)
@@ -82,26 +112,35 @@ export function MenuAdmin() {
   return <div className="portal subscription-portal"><AdminSidebar admin={data.admin} />
     <main className="portal-main food-portal">
       <header className="portal-heading"><div><h1>Menu &amp; Daily Menu Management</h1><p>Manage food catalog items and publish dated lunch menus.</p></div>
-        <button className="action-primary" disabled={busy} onClick={() => edit(null)}>Add food item</button></header>
+        <button className="action-primary" disabled={busy || readingPhoto} onClick={() => edit(null)}>Add food item</button></header>
       {editing !== null && <section><h2>{editing === 'new' ? 'Add food item' : 'Edit food item'}</h2>
         <form className="food-editor" onSubmit={save}>
           <label>Dish name<input required maxLength={100} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
           <label>Category<select value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })}>{categories.map(value => <option key={value}>{value}</option>)}</select></label>
           <label>Price (₹)<input type="number" min={1} max={10000} required value={draft.price_rupees} onChange={e => setDraft({ ...draft, price_rupees: e.target.value })} /></label>
           <label>Description<textarea maxLength={300} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} /></label>
+          <div className="food-photo-editor">
+            <label>Dish photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || readingPhoto} onChange={choosePhoto} /></label>
+            <small>JPEG, PNG or WebP · up to 2 MB</small>
+            {photoPreview && <div className="food-photo-preview">
+              <FoodPhoto source={photoPreview} className="food-editor-photo" />
+              <button type="button" className="action-outline" disabled={busy || readingPhoto}
+                onClick={() => { setPhotoData(null); setPhotoPreview('') }}>Remove photo</button>
+            </div>}
+          </div>
           <label className="food-checkbox"><input type="checkbox" checked={draft.subscription_lunch} onChange={e => setDraft({ ...draft, subscription_lunch: e.target.checked })} />Subscription lunch item</label>
-          <div className="food-editor-actions"><button type="button" className="action-outline" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
-            <button className="action-primary" disabled={busy}>Save food item</button></div>
+          <div className="food-editor-actions"><button type="button" className="action-outline" disabled={busy || readingPhoto} onClick={() => setEditing(null)}>Cancel</button>
+            <button className="action-primary" disabled={busy || readingPhoto}>Save food item</button></div>
         </form></section>}
       <div className="food-admin-layout"><section><h2>Food item catalog</h2>
-        {!data.catalog.length ? <p>Add your first food item.</p> : <ResponsiveTable columns={['Dish', 'Category', 'Price', 'Include', 'Available', 'Action']}>{data.catalog.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.category}</td><td>{rupees(item.price_rupees)}</td>
+        {!data.catalog.length ? <p>Add your first food item.</p> : <ResponsiveTable columns={['Dish', 'Category', 'Price', 'Include', 'Available', 'Action']}>{data.catalog.map(item => <tr key={item.id}><td><div className="food-catalog-dish"><FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-catalog-photo" iconSize={18} />{item.name}</div></td><td>{item.category}</td><td>{rupees(item.price_rupees)}</td>
             <td><input aria-label={'Include ' + item.name} type="checkbox" checked={selected.includes(item.id)} disabled={busy} onChange={e => include(item.id, e.target.checked)} /></td>
             <td><input aria-label={item.name + ' available'} type="checkbox" checked={selected.includes(item.id) && !unavailable.includes(item.id)}
               disabled={busy || !selected.includes(item.id)} onChange={e => setUnavailable(previous => e.target.checked ? previous.filter(id => id !== item.id) : [...previous, item.id])} /></td>
-            <td><button className="action-outline" disabled={busy} onClick={() => edit(item)}>Edit</button></td></tr>)}</ResponsiveTable>}
+            <td><button className="action-outline" disabled={busy || readingPhoto} onClick={() => edit(item)}>Edit</button></td></tr>)}</ResponsiveTable>}
       </section><section className="food-publish"><h2>Daily menu preview</h2>
         <span className={'payment-status ' + (data.published ? 'paid' : 'pending')}>{data.published ? 'Published' : 'Unpublished'}</span>
-        <label>Target date<input type="date" value={data.service_date} min={data.today} disabled={busy} onChange={e => {
+        <label>Target date<input type="date" value={data.service_date} min={data.today} disabled={busy || readingPhoto} onChange={e => {
           if (e.target.value) { setDate(e.target.value); setEditing(null) }
         }} /></label>
         <p>{selected.length} selected · {selected.length - unavailable.length} available</p>

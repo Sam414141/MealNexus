@@ -1,15 +1,19 @@
 """Published daily menus and regular paid food orders."""
+import base64
+import binascii
 from datetime import date, datetime, timezone
+from io import BytesIO
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, select
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, LargeBinary, String, UniqueConstraint, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from .accounts import Customer, allow_write, database_session
+from .accounts import Customer, allow_write, current_account, database_session
 from .database import Base
 from .meals import MealBooking, CreditEntry, aware, day_status, now_ist
 from .subscriptions import Subscription, VerifyPayment, admin_account, customer_account, local_today
@@ -18,6 +22,14 @@ from .timings import timing_for, timing_versions
 
 router = APIRouter(prefix="/api")
 Category = Literal["Thali", "Curry", "Dal & Rice", "Breads & Sides", "Beverage"]
+MAX_PHOTO_BYTES = 2 * 1024 * 1024
+MAX_PHOTO_PIXELS = 16_000_000
+
+
+class FoodPhoto(Base):
+    __tablename__ = "food_photos"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class FoodItem(Base):
@@ -28,6 +40,7 @@ class FoodItem(Base):
     category: Mapped[str] = mapped_column(String(32))
     price_rupees: Mapped[int]
     subscription_lunch: Mapped[bool]
+    photo_id: Mapped[str | None] = mapped_column(ForeignKey("food_photos.id"))
 
 
 class DailyMenu(Base):
@@ -53,6 +66,7 @@ class DailyMenuItem(Base):
     price_rupees: Mapped[int]
     subscription_lunch: Mapped[bool]
     available: Mapped[bool]
+    photo_id: Mapped[str | None] = mapped_column(ForeignKey("food_photos.id"))
 
 
 class RegularOrder(Base):
@@ -99,6 +113,7 @@ class FoodInput(BaseModel):
     category: Category
     price_rupees: int = Field(gt=0, le=10000, strict=True)
     subscription_lunch: bool = False
+    photo_base64: str | None = Field(default=None, max_length=((MAX_PHOTO_BYTES + 2) // 3) * 4)
 
 
 class PublishInput(BaseModel):
@@ -127,7 +142,29 @@ class OrderInput(BaseModel):
 
 def food_dict(row):
     return {key: getattr(row, key) for key in
-            ("name", "description", "category", "price_rupees", "subscription_lunch")}
+            ("name", "description", "category", "price_rupees", "subscription_lunch", "photo_id")}
+
+
+def save_photo(db, encoded):
+    if encoded is None:
+        return None
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+        if not raw or len(raw) > MAX_PHOTO_BYTES:
+            raise ValueError
+        with Image.open(BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as image:
+            if image.width * image.height > MAX_PHOTO_PIXELS:
+                raise ValueError
+            picture = ImageOps.exif_transpose(image).convert("RGB")
+            picture.thumbnail((1200, 1200))
+            output = BytesIO()
+            picture.save(output, format="JPEG", quality=85)
+    except (binascii.Error, UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
+        raise HTTPException(422, "Choose a valid JPEG, PNG or WebP photo up to 2 MB and 16 megapixels.") from None
+    photo = FoodPhoto(id=uuid4().hex, content=output.getvalue())
+    db.add(photo)
+    db.flush()
+    return photo.id
 
 
 def menu_items(db, menu):
@@ -158,7 +195,7 @@ def admin_menu(service_date: date | None = None, account: Customer = Depends(adm
 @router.post("/admin/menu/items", status_code=201, dependencies=[Depends(allow_write)])
 def create_item(data: FoodInput, account: Customer = Depends(admin_account),
                 db: Session = Depends(database_session)):
-    row = FoodItem(**data.model_dump())
+    row = FoodItem(**data.model_dump(exclude={"photo_base64"}), photo_id=save_photo(db, data.photo_base64))
     db.add(row)
     try:
         db.commit()
@@ -170,16 +207,33 @@ def create_item(data: FoodInput, account: Customer = Depends(admin_account),
 @router.post("/admin/menu/items/{item_id}", dependencies=[Depends(allow_write)])
 def edit_item(item_id: int, data: FoodInput, account: Customer = Depends(admin_account),
               db: Session = Depends(database_session)):
-    row = db.get(FoodItem, item_id)
+    row = db.scalar(select(FoodItem).where(FoodItem.id == item_id).with_for_update())
     if not row:
         raise HTTPException(404, "Food item not found.")
-    for key, value in data.model_dump().items():
+    if "photo_base64" in data.model_fields_set:
+        row.photo_id = save_photo(db, data.photo_base64)
+    for key, value in data.model_dump(exclude={"photo_base64"}).items():
         setattr(row, key, value)
     try:
         db.commit()
     except IntegrityError:
         raise HTTPException(409, "A food item already uses that name.") from None
     return dict(food_dict(row), id=row.id)
+
+
+@router.get("/menu/photos/{photo_id}")
+def menu_photo(photo_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+               account: Customer = Depends(current_account), db: Session = Depends(database_session)):
+    if not account.is_admin:
+        published = db.scalar(select(DailyMenuItem.id).join(DailyMenu).where(
+            DailyMenu.service_date == local_today(), DailyMenuItem.photo_id == photo_id).limit(1))
+        if account.is_staff or published is None:
+            raise HTTPException(404, "Food photo not found.")
+    photo = db.get(FoodPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(404, "Food photo not found.")
+    return Response(content=photo.content, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/admin/menu/publish", dependencies=[Depends(allow_write)])

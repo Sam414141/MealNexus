@@ -12,7 +12,8 @@
 .portal .food-categories button[aria-pressed=true] { background:#04442f; border-color:#04442f; color:white; }
 .food-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; align-items:stretch; }
 .portal .food-card { border-radius:10px; padding:0; overflow:hidden; display:flex; flex-direction:column; min-width:0; }
-.food-visual { background:#eef2ed; color:#53755b; height:130px; display:grid; place-items:center; }
+.food-visual { background:#eef2ed; color:#53755b; height:130px; display:grid; place-items:center; overflow:hidden; }
+.food-visual img { width:100%; height:100%; object-fit:cover; display:block; min-height:0; }
 .food-visual-thali { background:#e1ebe2; color:#04442f; }
 .food-card-body { padding:13px; flex:1; }
 .food-card-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; }
@@ -37,6 +38,13 @@
 .food-editor { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .food-editor .food-checkbox { display:flex; gap:8px; align-items:center; }
 .food-editor-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:end; justify-content:flex-end; }
+.food-photo-editor { grid-column:1/-1; }
+.food-photo-editor small { margin-top:6px; }
+.food-photo-preview { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:10px; }
+.food-editor-photo { width:min(100%, 200px); height:130px; border-radius:8px; }
+.food-catalog-dish { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.food-catalog-photo { width:44px; height:44px; flex:none; border-radius:6px; }
+.food-side-photo { grid-column:1/-1; height:88px; border-radius:6px; }
 .food-history-filters { display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
 .food-history-filters label { display:flex; gap:8px; align-items:center; }
 .food-history-filters select { width:auto; }

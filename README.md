@@ -38,6 +38,7 @@ Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. 
 For scheduling, open Meal Calendar after payment. Lunch defaults to 13:00–15:00 IST; skip by 11:00 IST to preserve a credit, with a 10:00 reminder. Admins schedule future changes under Service Timings, maintaining the two-hour cutoff and one-hour reminder. The worker runs every 30 seconds and charges once after cutoff; plan validity stays fixed. Stop the worker before applying migration 0011, which updates eligible open bookings and retains historical, settled or already-reminded booking snapshots.
 
 For regular food orders, admins add catalog items and publish a dated menu in Daily Menu Editor. Customers browse today's menu, order food and pay at the counter or via Razorpay Test Mode. Admins confirm counter receipts in Regular food orders. Meal History shows subscription and regular-order records.
+Admins can optionally upload, replace or remove dish photos (JPEG, PNG or WebP, up to 2 MB). Publish or republish to display the photo in the customer's menu and ordering screens.
 
 Subscription checkout offers dine-in, takeaway and free demo tiffin delivery, each using one credit per lunch. Admins enable serviceable PIN codes in Delivery Settings. Customers save an eligible address in Profile and select their default mode at checkout or change individual meals in Meal Details through the cutoff. Confirmed defaults and saved delivery addresses are retained when a PIN code is disabled.
 

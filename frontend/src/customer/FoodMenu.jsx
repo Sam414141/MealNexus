@@ -1,18 +1,19 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Info, Search, ShoppingBag, Utensils } from 'lucide-react'
+import { Info, Search, ShoppingBag } from 'lucide-react'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from './subscriptionUtils'
 import { payWithRazorpay } from './razorpayCheckout'
 import CustomerSidebar from './CustomerSidebar'
+import FoodPhoto, { foodPhotoUrl } from './FoodPhoto'
 import './customer.css'
 import './subscriptions.css'
 import './food.css'
 
 export function FoodCard({ item, children, daily = false }) {
   return <article className="food-card">
-    <div className={'food-visual ' + (item.subscription_lunch ? 'food-visual-thali' : '')}><Utensils aria-hidden="true" size={32} /></div>
+    <FoodPhoto source={foodPhotoUrl(item.photo_id)} className={item.subscription_lunch ? 'food-visual-thali' : ''} />
     <div className="food-card-body">
       <div className="food-card-meta"><small>{daily && item.subscription_lunch ? 'Subscription lunch' : item.category}</small>
         <span className={'payment-status ' + (item.available ? 'active' : 'closed')}>{item.available ? 'Available' : 'Unavailable'}</span></div>
@@ -148,7 +149,7 @@ export default function FoodMenu({ ordering = false }) {
           }}><ShoppingBag size={18} aria-hidden="true" />View cart</button>
         </div>}
         {sides.length > 0 && <section><h2>Included &amp; Add-on Items</h2>
-          <div className="food-side-grid">{sides.map(item => <div key={item.id}><b>{item.name}</b>
+          <div className="food-side-grid">{sides.map(item => <div key={item.id}>{item.photo_id && <FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-side-photo" iconSize={20} />}<b>{item.name}</b>
             <span>{rupees(item.price_rupees)}</span>{!item.available && <small>Unavailable today</small>}</div>)}</div></section>}
       </>}
     </main>

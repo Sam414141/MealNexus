@@ -43,6 +43,7 @@
 - Shared toasts across all workspaces, including new customer notifications, payments and attendance. Login copy simplified and login/registration errors use toast-only feedback. Final checks: 35 backend and 32 frontend tests, build, responsive workflows, Gitleaks, Semgrep (72 files), Trivy npm, npm audit, Python OSV and pip check passed.
 
 - Mobile UI cleanup (items 1–8): compact role navigation, priority meal/QR, responsive tables, fixed checkout/cart actions, clearer calendar and staff attendance/kitchen layouts. Verified at phone, tablet and desktop widths with disposable data, including manual attendance. Pre-push: 32 frontend tests, build, governance, Gitleaks, Trivy npm and npm audit passed. Native Semgrep stalled on Windows; independent review of both local rules found zero issues across 87 source files.
+- Menu photos: optional JPEG, PNG or WebP uploads, validated and resized on the server, with immutable photo references in published menus. Migration 0015 applied locally with approval and verified backup; existing records preserved. API upload and responsive rendering passed; browser file-picker automation timed out. Pre-push: 37 backend tests, 32 frontend tests, build, governance, Gitleaks, Trivy npm, npm audit, Python OSV and pip check passed. Native Semgrep stalled; independent local rule checks found zero issues across 89 source files.
 
 ## Key rules
 

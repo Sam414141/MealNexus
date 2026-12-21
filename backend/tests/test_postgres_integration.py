@@ -23,6 +23,7 @@ from test_email_notifications import test_email_preferences_and_delivery as emai
 from test_meal_timings import test_finalized_timing_workflow as timing_workflow
 from test_qr_attendance import test_qr_attendance_workflow as qr_workflow
 from test_service_preferences import test_service_preference_workflow as service_workflow
+from test_food_orders import test_food_photo_workflow as photo_workflow
 from app.timings import IST
 
 
@@ -58,7 +59,7 @@ def postgres_engine(monkeypatch):
         command.downgrade(config, "0008_admin_controls")
         command.upgrade(config, "head")
         with isolated.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014_service_preferences"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0015_food_photos"
             assert connection.scalar(text("SELECT is_active FROM customers WHERE email='legacy@example.test'"))
         command.downgrade(config, "0009_customer_completion")
         command.upgrade(config, "head")
@@ -95,6 +96,10 @@ def test_qr_workflow_postgresql(postgres_engine, monkeypatch):
 
 def test_service_preferences_postgresql(postgres_engine, monkeypatch):
     service_workflow(postgres_engine, monkeypatch)
+
+
+def test_food_photos_postgresql(postgres_engine, monkeypatch):
+    photo_workflow(postgres_engine, monkeypatch)
 
 
 def test_paid_subscription_migration_and_concurrency(postgres_engine):
