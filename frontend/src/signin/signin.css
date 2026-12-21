@@ -65,3 +65,7 @@
 .signin :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .signin-notice { color: var(--secondary); }
 .signin-notice:empty { display: none; }
+.signin-error { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px;
+  color: #a02e23; background: #fff3f0; border: 1px solid #e6b4ae; border-radius: 8px;
+  font-size: 13px; line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.signin-error svg { flex-shrink: 0; margin-top: 1px; }

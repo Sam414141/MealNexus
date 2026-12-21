@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { AlertCircle } from 'lucide-react'
 import { api, authError, roleHome } from '../api/client'
 import utensils from './assets/utensils.svg'
 import './signin.css'
@@ -8,6 +9,7 @@ export default function CustomerSignIn() {
   const navigate = useNavigate()
   const location = useLocation()
   const [notice, setNotice] = useState(location.state?.notice || (location.state?.registered ? 'Account created. Sign in to continue.' : ''))
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function submit(event) {
@@ -15,6 +17,7 @@ export default function CustomerSignIn() {
     const fields = new FormData(event.currentTarget)
     setBusy(true)
     setNotice('')
+    setError('')
     try {
       const { data } = await api.post('/auth/signin', {
         identifier: fields.get('identifier'), password: fields.get('password'),
@@ -22,7 +25,7 @@ export default function CustomerSignIn() {
       })
       navigate(roleHome(data.role), { replace: true })
     } catch (error) {
-      setNotice(authError(error))
+      setError(authError(error))
     } finally {
       setBusy(false)
     }
@@ -41,7 +44,9 @@ export default function CustomerSignIn() {
             <h2 id="signin-title">Sign in to your account</h2>
             <p>Access your Customer, Staff, or Admin workspace</p>
           </div>
-          <form method="post" onSubmit={submit} onChange={() => setNotice('')}>
+          <form method="post" onSubmit={submit}
+            onChange={() => { setNotice(''); setError('') }}
+            onInvalid={() => { setNotice(''); setError('Enter your email or mobile number and password.') }}>
             <div className="signin-field">
               <label htmlFor="signin-identifier">Email or Mobile Number</label>
               <input id="signin-identifier" name="identifier" type="text" autoComplete="username" required
@@ -55,6 +60,7 @@ export default function CustomerSignIn() {
               <input id="signin-password" name="password" type="password" autoComplete="current-password" required placeholder="••••••••••" />
             </div>
             <label className="signin-remember"><input name="remember" type="checkbox" defaultChecked />Remember me on this device</label>
+            {error && <div className="signin-error" role="alert"><AlertCircle size={16} aria-hidden="true" /><span>{error}</span></div>}
             <button className="signin-submit" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign In'}</button>
           </form>
           <div className="signin-info">
