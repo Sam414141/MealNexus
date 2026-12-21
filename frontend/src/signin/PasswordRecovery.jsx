@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToastState } from '../feedback/ToastProvider'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, authError } from '../api/client'
 import utensils from './assets/utensils.svg'
@@ -9,7 +10,7 @@ export default function PasswordRecovery({ reset = false }) {
   const navigate = useNavigate()
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('token') || '')
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useToastState('', 'success')
   const [sent, setSent] = useState(false)
   useEffect(() => {
     if (reset && location.hash) navigate('/reset-password', { replace: true })
@@ -18,7 +19,7 @@ export default function PasswordRecovery({ reset = false }) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     if (reset && fields.get('password') !== fields.get('confirm')) {
-      setNotice('New passwords must match.')
+      setNotice('New passwords must match.', 'error')
       return
     }
     setBusy(true)
@@ -32,7 +33,7 @@ export default function PasswordRecovery({ reset = false }) {
         setSent(true)
         setNotice('Reset link requested. If your email belongs to an eligible customer account, check your inbox and spam folder.')
       }
-    } catch (err) { setNotice(authError(err)) } finally { setBusy(false) }
+    } catch (err) { setNotice(authError(err), 'error') } finally { setBusy(false) }
   }
   return <main className="signin"><div className="signin-panel">
     <div className="signin-brand"><span className="signin-mark"><img src={utensils} width="26" height="26" alt="" /></span>
@@ -51,7 +52,7 @@ export default function PasswordRecovery({ reset = false }) {
             </>}
           <button className="signin-submit" disabled={busy}>{busy ? 'Working…' : reset ? 'Reset password' : 'Send reset link'}</button>
         </form>}
-      <p role="status">{notice}</p>
+      {notice && <p className={sent ? '' : 'inline-error'}>{notice}</p>}
       {sent && <button type="button" className="signin-submit" onClick={() => { setSent(false); setNotice('') }}>Request another link</button>}
       <Link to="/signin">Back to sign in</Link>
     </section>

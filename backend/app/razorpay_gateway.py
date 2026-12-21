@@ -78,10 +78,12 @@ def check_payment(payment, order_id, payment_id, amount):
         raise HTTPException(409, "Payment details require review.")
 
 
-def captured_payment(order_id, payment_id, amount):
+def captured_payment(order_id, payment_id, amount, *, allow_capture=True):
     payment = request(f"payments/{payment_id}")
     check_payment(payment, order_id, payment_id, amount)
     if payment.get("status") == "authorized":
+        if not allow_capture:
+            raise HTTPException(409, "Current subscription or delivery rules prevent capturing this payment.")
         try:
             payment = request(f"payments/{payment_id}/capture", {"amount": amount, "currency": "INR"})
         except HTTPException:
@@ -93,7 +95,7 @@ def captured_payment(order_id, payment_id, amount):
     return payment_id
 
 
-def reconcile_order(order_id, amount):
+def reconcile_order(order_id, amount, *, allow_capture=True):
     result = request(f"orders/{order_id}/payments")
     items = result.get("items")
     if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
@@ -104,7 +106,7 @@ def reconcile_order(order_id, amount):
                 payment_id = payment.get("id")
                 if not isinstance(payment_id, str) or not re.fullmatch(r"pay_[A-Za-z0-9]{1,80}", payment_id):
                     raise HTTPException(502, "Unexpected Razorpay payment reference.")
-                return captured_payment(order_id, payment_id, amount)
+                return captured_payment(order_id, payment_id, amount, allow_capture=allow_capture)
     # An order might have a delayed callback or a previously refunded payment.
     order = request(f"orders/{order_id}")
     if (order.get("id") != order_id or order.get("amount") != amount or

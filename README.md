@@ -33,13 +33,16 @@ npm.cmd run dev
 
 [App](http://localhost:5173) | [API docs](http://localhost:8000/docs)
 
-Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. Admins confirm counter receipts. Local test admin credentials are in backend/.env.admin-local if already provisioned.
+Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. Unpaid checkout requests are separate from subscriptions. Admins confirm counter receipts; online payments require verified capture. Customers can purchase another plan after their active plan expires. Local test admin credentials are in backend/.env.admin-local if already provisioned.
 
-For scheduling, open Meal Calendar after payment. The demo worker runs every 30 seconds, lunch is 13:00 IST (configurable via MEAL_SERVICE_TIME), and the skip cutoff is four hours earlier. Admins can review recorded deductions under Scheduling & Credit Review. Keep the worker running to materialize and charge scheduled lunches.
+For scheduling, open Meal Calendar after payment. Lunch defaults to 13:00–15:00 IST; skip by 11:00 IST to preserve a credit, with a 10:00 reminder. Admins schedule future changes under Service Timings, maintaining the two-hour cutoff and one-hour reminder. The worker runs every 30 seconds and charges once after cutoff; plan validity stays fixed. Stop the worker before applying migration 0011, which updates eligible open bookings and retains historical, settled or already-reminded booking snapshots.
 
 For regular food orders, admins add catalog items and publish a dated menu in Daily Menu Editor. Customers browse today's menu, order food and pay at the counter or via Razorpay Test Mode. Admins confirm counter receipts in Regular food orders. Meal History shows subscription and regular-order records.
+Admins can optionally upload, replace or remove dish photos (JPEG, PNG or WebP, up to 2 MB). Publish or republish to display the photo in the customer's menu and ordering screens.
 
-Admins create staff accounts from Users & Staff. Staff sign in using the existing session flow, advance committed kitchen orders, verify dine-in attendance with booking code and customer name/phone, and confirm ready takeaway pickups using the customer's pickup code. The tiffin workflow supports approved assignments; delivery eligibility is under review.
+Subscription checkout offers dine-in, takeaway and free demo tiffin delivery, each using one credit per lunch. Admins enable serviceable PIN codes in Delivery Settings. Customers save an eligible address in Profile and select their default mode at checkout or change individual meals in Meal Details through the cutoff. Confirmed defaults and saved delivery addresses are retained when a PIN code is disabled.
+
+Admins create staff accounts from Users & Staff. Customers can show a two-minute attendance QR from their dashboard or meal details for today's charged dine-in booking. Staff open Verify Meal and scan with a camera or QR scanner, or use manual verification. Camera scanning requires localhost or HTTPS and camera permission. Staff also advance kitchen orders, verify takeaway pickup codes, and record tiffin dispatch and delivery. Attendance and handover never deduct another credit.
 
 Admin Overview shows operational totals and low-stock alerts. Users & Staff manages customer/staff access, Plans & Subscriptions edits the plan catalog, Service Timings saves proposals, and Payments & Reports includes transactions, ingredient stock and CSV monthly reports.
 

@@ -9,9 +9,9 @@ from app.accounts import COOKIE, Customer, CustomerSession, token_digest
 from app.admin import InventoryMovement
 from app.food import RegularOrder
 from app.main import app
-from app.meals import CreditEntry, make_booking, now_ist, service_times
+from app.meals import CreditEntry, make_booking, now_ist
 from app.staff import MealAttendance
-from app.subscriptions import Subscription, local_today
+from app.subscriptions import Subscription, SubscriptionPaymentRequest, local_today
 from test_customer_accounts import db_engine
 
 
@@ -38,7 +38,7 @@ def client(role):
 def test_admin_access_and_account_status(db_engine):
     admin_id, customer_id, staff_id = admin_fixture(db_engine)
     with client("admin") as admin, client("customer") as customer, client("staff") as staff:
-        for path in ("overview", "users", "plans", "timings", "inventory", "reports", "transactions"):
+        for path in ("overview", "users", "plans", "timings", "inventory", "reports", "transactions", "delivery-pincodes"):
             assert admin.get("/api/admin/" + path).status_code == 200
             assert customer.get("/api/admin/" + path).status_code == 403
             assert staff.get("/api/admin/" + path).status_code == 403
@@ -69,7 +69,7 @@ def test_plan_terms_are_snapshotted(db_engine):
                    "active": True, "version": plan["version"]}
         assert admin.post("/api/admin/plans/standard", json=changed).status_code == 200
         assert admin.post("/api/admin/plans/standard", json=changed).status_code == 409
-        old = buyer.get("/api/customer/plans").json()["subscriptions"][0]
+        old = buyer.get("/api/customer/plans").json()["payment_requests"][0]
         assert (old["plan_name"], old["price_rupees"], old["credits"]) == ("Standard Lunch Plan", 2400, 30)
         later = str(today + timedelta(days=40))
         assert buyer.post("/api/customer/subscriptions", json={"plan": "standard", "starts_on": later,
@@ -89,7 +89,7 @@ def test_plan_terms_are_snapshotted(db_engine):
         assert new["key"] not in buyer.get("/api/customer/plans").json()["plans"]
 
 
-def test_stock_edits_and_timing_proposal(db_engine):
+def test_stock_edits_and_timing_schedule(db_engine):
     admin_fixture(db_engine)
     with client("admin") as admin:
         stock = {"name": "Rice Fixture", "unit": "kg", "quantity": "12.500", "reorder_level": "5", "reason": "Opening count"}
@@ -105,12 +105,12 @@ def test_stock_edits_and_timing_proposal(db_engine):
         assert response.status_code == 200 and response.json()["low_stock"]
         assert admin.post(path, json=edit).status_code == 409
         assert admin.get("/api/admin/overview").json()["low_stock"][0]["id"] == item["id"]
-        active_time = service_times(local_today())[0]
-        assert admin.post("/api/admin/timings", json={"starts_at": "15:00", "ends_at": "14:00"}).status_code == 422
-        proposal = admin.post("/api/admin/timings", json={"starts_at": "12:00", "ends_at": "14:00"})
-        assert proposal.status_code == 200 and proposal.json()["cutoff"] == "08:00"
-        assert admin.get("/api/admin/timings").json()["starts_at"] == "12:00"
-        assert service_times(local_today())[0] == active_time
+        effective_on = str(local_today() + timedelta(days=1))
+        assert admin.post("/api/admin/timings", json={"starts_at": "15:00", "ends_at": "14:00", "effective_on": effective_on}).status_code == 422
+        assert admin.post("/api/admin/timings", json={"starts_at": "12:00", "ends_at": "14:00"}).status_code == 422
+        scheduled = admin.post("/api/admin/timings", json={"starts_at": "12:00", "ends_at": "14:00", "effective_on": effective_on})
+        assert scheduled.status_code == 200 and scheduled.json()["cutoff"] == "11:00"
+        assert admin.get("/api/admin/timings").json()["scheduled"][0]["starts_at"] == "12:00"
         with Session(db_engine) as db:
             assert db.scalar(select(func.count()).select_from(InventoryMovement)) == 2
             assert db.scalar(select(func.sum(InventoryMovement.delta))) == 4.25
@@ -130,8 +130,8 @@ def test_report_revenue_and_attendance(db_engine):
         db.flush()
         db.add(CreditEntry(booking_id=booking.id, delta=-1, created_at=now))
         db.add(MealAttendance(booking_id=booking.id, staff_id=staff_id, verified_at=now))
-        db.add(Subscription(customer_id=customer_id, plan_name="Pending", price_rupees=500,
-                            credits=1, starts_on=today, ends_on=today))
+        db.add(SubscriptionPaymentRequest(customer_id=customer_id, plan_name="Pending", price_rupees=500,
+                            credits=1, starts_on=today, ends_on=today, payment_method="counter"))
         db.add(RegularOrder(customer_id=customer_id, request_id="report-fixture", service_date=today,
                             created_at=now, fulfillment="dine_in", instructions="", total_rupees=55,
                             payment_method="counter", confirmed_at=now, confirmed_by=admin_id))

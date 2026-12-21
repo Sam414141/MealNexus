@@ -1,0 +1,4 @@
+.attendance-qr { display: grid; gap: 8px; justify-items: start; }
+.attendance-qr-image { display: grid; justify-items: center; width: min(100%, 270px); }
+.attendance-qr-image img { width: 100%; max-width: 246px; height: auto; display: block; }
+.attendance-qr-button { display: inline-flex; align-items: center; gap: 8px; justify-content: center; }

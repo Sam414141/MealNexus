@@ -1,40 +1,52 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useToast, useToastState } from '../feedback/ToastProvider'
 import { ArrowLeft, AlertTriangle } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
 import useMealPlans from './useMealPlans'
-import { addDays, conflictingSubscription, formatDate, rupees } from './subscriptionUtils'
+import { addDays, conflictingSubscription, formatDate, rupees, serviceModeLabels } from './subscriptionUtils'
+import ServicePreference from './ServicePreference'
 import { payWithRazorpay } from './razorpayCheckout'
 import './subscriptions.css'
 
 function CheckoutForm({ data, planKey, plan }) {
   const navigate = useNavigate()
+  const { notify } = useToast()
   const [start, setStart] = useState(data.today)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useToastState()
   const [method, setMethod] = useState(data.razorpay_available ? 'razorpay' : 'counter')
+  const [serviceMode, setServiceMode] = useState('dine_in')
+  const serviceUnavailable = serviceMode === 'tiffin' && !data.delivery?.eligible
   const end = addDays(start, plan.days - 1)
   const conflict = end && conflictingSubscription(data.subscriptions, start, end)
+  const conflictId = conflict?.id
+  useEffect(() => {
+    if (conflictId) notify('The selected dates overlap a confirmed subscription.', 'warning')
+  }, [conflictId, notify])
 
   async function submit(event) {
     event.preventDefault()
-    if (busy || conflict || !end || start < data.today) return
+    if (busy || conflict || !end || start < data.today || serviceUnavailable) return
     setBusy(true)
     setError('')
     try {
       const { data: subscription } = await api.post('/customer/subscriptions', {
-        plan: planKey, starts_on: start, payment_method: method, expected_version: plan.version,
+        plan: planKey, starts_on: start, payment_method: method, expected_version: plan.version, service_mode: serviceMode,
       }, { timeout: 30000 })
       if (method === 'counter') {
         navigate('/customer/plans', { replace: true, state: { notice: 'Counter payment request submitted.' } })
         return
       }
       try {
-        const verified = await payWithRazorpay(subscription)
-        navigate('/customer/plans', { replace: true, state: { notice: verified
-          ? 'Test payment confirmed.' : 'Checkout closed. Resume payment from your subscriptions.' } })
+        const verified = subscription.checkout ? await payWithRazorpay(subscription) : subscription
+        navigate('/customer/plans', { replace: true, state: { notice: verified?.confirmed_at
+          ? 'Test payment confirmed.' : verified?.status === 'payment_review'
+          ? 'Payment captured. Contact the mess administrator to review the payment request.'
+          : 'Checkout closed. Resume payment from your payment requests.',
+          noticeTone: verified?.confirmed_at ? 'success' : verified?.status === 'payment_review' ? 'warning' : 'info' } })
       } catch {
-        navigate('/customer/plans', { replace: true, state: { notice: 'Payment could not be verified. Check its status in your subscriptions before retrying.' } })
+        navigate('/customer/plans', { replace: true, state: { notice: 'Payment could not be verified. Check its status in your payment requests before retrying.', noticeTone: 'warning' } })
       }
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
@@ -55,19 +67,16 @@ function CheckoutForm({ data, planKey, plan }) {
               onChange={event => { setStart(event.target.value); setError('') }} />
           </label>
           <p>Subscription activates on your selected date after payment confirmation.</p>
-          {conflict && <div className="checkout-warning" role="alert">
+          {conflict && <div className="checkout-warning">
             <AlertTriangle size={20} aria-hidden="true" />
             <div><b>Activation date conflicts with an existing subscription.</b>
               <p>{conflict.plan_name} reserves dates through {formatDate(conflict.ends_on)}. Choose a start date on or after {formatDate(addDays(conflict.ends_on, 1))} and outside any other reserved period.</p></div>
           </div>}
         </section>
         <section className="checkout-card">
-          <div className="checkout-section-heading"><h2>2. Default Service Preference</h2><span className="payment-status pending_payment">Policy under review</span></div>
-          <fieldset className="checkout-options" disabled>
-            <legend className="visually-hidden">Service preference</legend>
-            {['Dine-in', 'Takeaway', 'Tiffin Delivery'].map(item => <label key={item}><input type="radio" name="service" />{item}</label>)}
-          </fieldset>
-          <p>Service preference will be available after its rules are finalized.</p>
+          <div className="checkout-section-heading"><h2>2. Default Service Preference</h2></div>
+          <ServicePreference value={serviceMode} onChange={setServiceMode} delivery={data.delivery} disabled={busy} />
+          <p>Each lunch uses one credit. Change the preference for an individual meal before its two-hour cutoff.</p>
         </section>
         <section className="checkout-card">
           <h2>3. Payment Method</h2>
@@ -83,7 +92,7 @@ function CheckoutForm({ data, planKey, plan }) {
           </fieldset>
           <p>{method === 'razorpay'
             ? 'Use the available simulated payment methods in Razorpay checkout. No real money is charged.'
-            : 'Your subscription stays pending until an administrator confirms receipt at the mess counter.'}</p>
+            : 'Your subscription is created after an administrator confirms receipt at the mess counter.'}</p>
           {!data.razorpay_available && <p>Razorpay Test Mode is currently unavailable.</p>}
         </section>
       </div>
@@ -94,12 +103,16 @@ function CheckoutForm({ data, planKey, plan }) {
           <div><dt>Meal Credits</dt><dd>{plan.credits} lunches</dd></div>
           <div><dt>Validity</dt><dd>{plan.days} calendar days</dd></div>
           <div><dt>Calculated Expiry</dt><dd>{end ? formatDate(end) : '—'}</dd></div>
+          <div><dt>Default service</dt><dd>{serviceModeLabels[serviceMode]}</dd></div>
+          {serviceMode === 'tiffin' && <div><dt>Demo delivery</dt><dd>Free</dd></div>}
         </dl>
-        <div className="checkout-total"><b>Total Payable</b><strong>{rupees(plan.price_rupees)}</strong></div>
-        <button className="action-primary" disabled={busy || !!conflict || !end || start < data.today}>
-          {busy ? 'Processing…' : method === 'razorpay' ? 'Pay with Razorpay (Test)' : 'Confirm counter payment request'}
-        </button>
-        {error && <p className="checkout-error" role="alert">{error}</p>}
+        <div className="checkout-payment-bar">
+          <div className="checkout-total"><b>Total Payable</b><strong>{rupees(plan.price_rupees)}</strong></div>
+          <button className="action-primary" disabled={busy || !!conflict || !end || start < data.today || serviceUnavailable}>
+            {busy ? 'Processing…' : method === 'razorpay' ? 'Pay with Razorpay (Test)' : 'Confirm counter payment request'}
+          </button>
+        </div>
+        {error && <p className="checkout-error">{error}</p>}
         <p>Skipping eligible meals does not extend this plan’s fixed validity.</p>
       </section>
     </form>
@@ -108,17 +121,26 @@ function CheckoutForm({ data, planKey, plan }) {
 
 export default function SubscriptionCheckout() {
   const { planKey } = useParams()
+  const { notify } = useToast()
   const { data, error } = useMealPlans()
   const plan = data?.plans[planKey]
+  const active = data?.subscriptions.find(item => item.status === 'active')
+  const activeId = active?.id
+  const unavailable = !!data && !plan && !active
+  useEffect(() => {
+    if (activeId) notify('You already have an active subscription.', 'warning')
+    else if (unavailable) notify('This meal plan is unavailable.', 'warning')
+  }, [activeId, unavailable, notify])
   return (
     <div className="checkout-page">
       <header className="checkout-header"><Link className="checkout-back" aria-label="Back to meal plans" to="/customer/plans"><ArrowLeft size={20} /></Link>
         <div><h1>Subscription Checkout</h1><p>{data?.customer.full_name ? data.customer.full_name + ' · ' : ''}Annapurna Mess, Kothrud</p></div>
       </header>
       <main className="checkout-main">
-        {!data ? <p role="status">{error || 'Loading plan…'}</p> : plan
+        {!data ? <p role="status">{error || 'Loading plan…'}</p> : active
+          ? <p>You already have an active subscription through {formatDate(active.ends_on)}. You can purchase another after it expires. <Link to="/customer/dashboard">View active plan</Link></p> : plan
           ? <CheckoutForm key={planKey} data={data} planKey={planKey} plan={plan} />
-          : <p role="alert">This meal plan is unavailable. <Link to="/customer/plans">View meal plans</Link></p>}
+          : <p>This meal plan is unavailable. <Link to="/customer/plans">View meal plans</Link></p>}
       </main>
     </div>
   )

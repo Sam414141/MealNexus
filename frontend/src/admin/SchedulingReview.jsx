@@ -1,4 +1,6 @@
+import ResponsiveTable from '../ResponsiveTable'
 import { useEffect, useState } from 'react'
+import { useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { useNavigate } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
 import { addDays, formatDate, mealLabels } from '../customer/subscriptionUtils'
@@ -13,8 +15,8 @@ export default function SchedulingReview() {
   const [filter, setFilter] = useState('rolling')
   const [selected, setSelected] = useState(null)
   const [reason, setReason] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [error, setError] = useToastState()
+  const showNotice = useToastMessage()
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
 
@@ -35,12 +37,11 @@ export default function SchedulingReview() {
     event.preventDefault()
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await api.post('/admin/scheduling/' + selected.id + '/reverse', { reason })
       setSelected(null)
       setReason('')
-      setNotice('Credit restored. The correction was recorded.')
+      showNotice('Credit restored. The correction was recorded.')
       setRevision(value => value + 1)
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
@@ -80,18 +81,14 @@ export default function SchedulingReview() {
             <option value="rolling">Rolling 7 days</option><option value="skipped">Planned skips</option>
             <option value="exceptions">Credit review</option><option value="all">Recent &amp; upcoming records</option>
           </select></label></div>
-        <p>Demo lunch time {data.service_time} IST. Credits are deducted after the 4-hour cutoff.</p>
-        {error && <p className="checkout-error" role="alert">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
-        {visible.length ? <div className="payment-table-wrap"><table className="payment-table">
-          <thead><tr><th>Customer</th><th>Meal date</th><th>Cutoff (IST)</th><th>Status</th><th>Balance</th><th>Action</th></tr></thead>
-          <tbody>{visible.map(row => <tr key={row.id}><td>{row.customer_name} · MN-C{row.customer_id}</td>
+        <p>Today's lunch {data.service_time} – {data.service_end} IST. Credits are deducted after each booking's cancellation cutoff.</p>
+        {error && <p className="checkout-error">{error}</p>}
+        {visible.length ? <ResponsiveTable columns={['Customer', 'Meal date', 'Cutoff (IST)', 'Status', 'Balance', 'Action']}>{visible.map(row => <tr key={row.id}><td>{row.customer_name} · MN-C{row.customer_id}</td>
             <td>{formatDate(row.date)}</td><td>{new Date(row.cutoff_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })}</td>
             <td><span className={'meal-badge ' + row.status}>{mealLabels[row.status]}</span></td>
             <td>{row.remaining_credits}</td><td>{row.correction_allowed ?
               <button className="action-outline" disabled={busy} onClick={() => { setSelected(row); setReason('') }}>Review debit</button> :
-              row.correction_reason || '—'}</td></tr>)}</tbody>
-        </table></div> : <p>No records to display.</p>}
+              row.correction_reason || '—'}</td></tr>)}</ResponsiveTable> : <p>No records to display.</p>}
         {selected && <form className="credit-reason" onSubmit={restore}>
           <h2>Review credit deduction</h2><p>{selected.customer_name} · {formatDate(selected.date)}</p>
           <p>Recorded on-time skip, active plan and an existing debit qualify this transaction for a single credit restoration.</p>

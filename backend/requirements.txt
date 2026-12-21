@@ -4,3 +4,4 @@ SQLAlchemy>=2.0.40,<2.1
 psycopg[binary]>=3.2.5,<4
 alembic>=1.15,<2
 python-dotenv>=1.0,<2
+Pillow>=13,<14

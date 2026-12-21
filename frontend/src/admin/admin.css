@@ -48,8 +48,6 @@
 .chart-bars div { width: 26%; max-width: 35px; border-radius: 5px 5px 0 0; }
 @media (max-width: 1150px) { .report-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
-  .admin-sidebar .portal-identity { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 5px 8px; }
-  .admin-sidebar .portal-identity button { margin: 0; }
   .overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {

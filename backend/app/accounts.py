@@ -189,21 +189,26 @@ def dashboard(customer: Customer = Depends(current_account), db: Session = Depen
     from .meals import dashboard_meals, now_ist
     today = local_today()
     rows = db.scalars(select(Subscription).where(
-        Subscription.customer_id == customer.id, Subscription.ends_on >= today)
+        Subscription.customer_id == customer.id, Subscription.confirmed_at.is_not(None), Subscription.ends_on >= today)
         .order_by(Subscription.starts_on, Subscription.id))
     subscriptions = []
     next_meal = None
+    attendance_meal = None
+    today_meal = None
     activity = []
     now = now_ist()
     for row in rows:
         item = describe(row, today)
         if item["status"] in ("active", "scheduled"):
-            balance, upcoming_meal, recent = dashboard_meals(db, row, now)
+            balance, upcoming_meal, recent, current_meal = dashboard_meals(db, row, now)
             item["remaining_credits"] = balance
             if next_meal is None and upcoming_meal:
                 next_meal = upcoming_meal
             if item["status"] == "active":
                 activity = recent
+                today_meal = current_meal
+                if current_meal and current_meal["status"] == "charged" and current_meal["service_mode"] == "dine_in":
+                    attendance_meal = current_meal
         subscriptions.append(item)
     from .notifications import feed
     notices = feed(db, customer.id, limit=5)
@@ -211,10 +216,11 @@ def dashboard(customer: Customer = Depends(current_account), db: Session = Depen
         "customer": {"id": customer.id, "full_name": customer.full_name},
         "subscription": next((item for item in subscriptions if item["status"] == "active"), None),
         "upcoming_subscriptions": [item for item in subscriptions if item["status"] == "scheduled"],
-        "pending_subscriptions": [item for item in subscriptions
-                                  if item["status"] in ("pending_payment", "payment_window_closed")],
+        "pending_subscriptions": [],
         "today": today,
         "next_meal": next_meal,
+        "attendance_meal": attendance_meal,
+        "today_meal": today_meal,
         "meal_activity": activity,
         "notifications": notices["notifications"],
         "unread_notifications": notices["unread"],

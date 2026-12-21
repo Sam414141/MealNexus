@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Bell, CalendarCheck, Clock3, CreditCard, ShoppingBag } from 'lucide-react'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
+import { useToast } from '../feedback/ToastProvider'
 import CustomerSidebar from './CustomerSidebar'
 import './profile.css'
 
@@ -20,6 +21,7 @@ export function NoticeList({ items }) {
 }
 
 export default function Notifications() {
+  const { notify } = useToast()
   const { data, error, handleError, setError, refresh } = usePortalData('/customer/notifications')
   const [busy, setBusy] = useState(false)
   async function markRead() {
@@ -27,6 +29,7 @@ export default function Notifications() {
     setError('')
     try {
       await api.post('/customer/notifications/read', { through_id: data.through_id })
+      notify('Notifications marked as read.', 'success')
       refresh()
     } catch (err) { handleError(err) } finally { setBusy(false) }
   }
@@ -37,7 +40,7 @@ export default function Notifications() {
       <div className="portal-heading"><div><h1>Notifications</h1><p>In-app alerts for cutoff reminders, credits, expiry and order updates.</p></div>
         <button className="action-outline" disabled={busy || !data.unread} onClick={markRead}>{busy ? 'Marking…' : 'Mark All as Read'}</button>
       </div>
-      {error && <p role="alert" className="profile-error">{error}</p>}
+      {error && <p className="profile-error">{error}</p>}
       <section className="notice-panel"><NoticeList items={data.notifications} /></section>
     </main>
   </div>

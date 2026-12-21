@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees, statusLabels } from '../customer/subscriptionUtils'
@@ -10,7 +11,7 @@ export default function PlansAdmin() {
   const [editing, setEditing] = useState(null)
   const [filter, setFilter] = useState('all')
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   async function save(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
@@ -22,7 +23,7 @@ export default function PlansAdmin() {
         days: Number(fields.get('days')), active: fields.has('active'), version: editing.version || null,
         ...(!editing.key ? { request_id: editing.request_id } : {}),
       })
-      setNotice('Meal plan saved.')
+      showNotice('Meal plan saved.')
       setEditing(null)
       refresh()
     } catch (err) { handleError(err) } finally { setBusy(false) }
@@ -30,7 +31,6 @@ export default function PlansAdmin() {
   const rows = data?.subscriptions.filter(row => filter === 'all' || row.status === filter) || []
   return <AdminShell {...state} title="Plans & Subscriptions" subtitle="Configure prepaid lunch plans and monitor customer subscriptions."
     action={<button className="action-primary" onClick={() => setEditing({ active: true, request_id: crypto.randomUUID() })}>Create Meal Plan</button>}>
-    {notice && <p role="status">{notice}</p>}
     {editing && <section><h2>{editing.key ? 'Edit meal plan' : 'Create meal plan'}</h2>
       <form className="admin-form" key={editing.key || 'new'} onSubmit={save}>
         <label>Plan name<input name="name" required maxLength={64} defaultValue={editing.name} /></label>

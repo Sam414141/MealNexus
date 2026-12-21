@@ -14,6 +14,7 @@ from .food import RegularOrder
 from .meals import CreditEntry, MealBooking, aware, now_ist, remaining_credits
 from .staff import KitchenTask, MealAttendance
 from .subscriptions import Subscription, customer_account
+from .timings import lock_timings
 
 router = APIRouter(prefix="/api/customer")
 
@@ -127,6 +128,7 @@ def attendance_notice(db, subscription, booking, row, known=None):
 
 def sync_customer(db, customer_id, now):
     """Catch up historical committed events, including purchases before this migration."""
+    lock_timings(db)
     known = existing_keys(db, customer_id)
     since = now.astimezone(timezone.utc) - timedelta(days=90)
     subscriptions = list(db.scalars(select(Subscription).where(

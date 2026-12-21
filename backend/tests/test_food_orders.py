@@ -1,9 +1,12 @@
+import base64
 import hashlib
 import hmac
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
@@ -14,6 +17,58 @@ from app.main import app
 from app.meals import CreditEntry, make_booking
 from app.subscriptions import Subscription, local_today
 from test_customer_accounts import db_engine
+
+
+def test_food_photo_workflow(db_engine, monkeypatch):
+    monkeypatch.setattr(accounts, "_attempts", {})
+    headers = {"X-MealNexus-Client": "web"}
+    with TestClient(app, headers=headers) as buyer, TestClient(app, headers=headers) as admin:
+        for index, client in enumerate((buyer, admin)):
+            email = f"photo-{index}@example.test"
+            assert client.post("/api/auth/register", json={
+                "full_name": f"Photo Fixture {index}", "email": email, "mobile": f"987654322{index}",
+                "password": "photo-fixture-password",
+            }).status_code == 201
+            assert client.post("/api/auth/signin", json={
+                "identifier": email, "password": "photo-fixture-password",
+            }).status_code == 200
+        with Session(db_engine) as db:
+            db.execute(update(Customer).where(Customer.email == "photo-1@example.test").values(is_admin=True))
+            db.commit()
+
+        def encoded_photo(color):
+            data = BytesIO()
+            Image.new("RGB", (240, 160), color).save(data, format="PNG")
+            return base64.b64encode(data.getvalue()).decode()
+
+        dish = {"name": "Photo Fixture", "description": "Synthetic dish", "category": "Curry",
+                "price_rupees": 70, "subscription_lunch": False}
+        assert buyer.post("/api/admin/menu/items", json=dict(dish, photo_base64=encoded_photo("red"))).status_code == 403
+        assert admin.post("/api/admin/menu/items", json=dict(dish, photo_base64="invalid")).status_code == 422
+        item = admin.post("/api/admin/menu/items", json=dict(dish, photo_base64=encoded_photo("red"))).json()
+        first_photo = item["photo_id"]
+        photo_path = f"/api/menu/photos/{first_photo}"
+        assert buyer.get(photo_path).status_code == 404
+        assert admin.get(photo_path).headers["content-type"] == "image/jpeg"
+        publication = {"service_date": local_today().isoformat(), "item_ids": [item["id"]]}
+        assert admin.post("/api/admin/menu/publish", json=publication).status_code == 200
+        assert buyer.get("/api/customer/menu").json()["items"][0]["photo_id"] == first_photo
+        photo = buyer.get(photo_path)
+        assert photo.status_code == 200
+        assert Image.open(BytesIO(photo.content)).format == "JPEG"
+        edit_url = f"/api/admin/menu/items/{item['id']}"
+        assert admin.post(edit_url, json=dish).json()["photo_id"] == first_photo
+        second = admin.post(edit_url, json=dict(dish, photo_base64=encoded_photo("green"))).json()["photo_id"]
+        assert second != first_photo
+        assert buyer.get("/api/customer/menu").json()["items"][0]["photo_id"] == first_photo
+        assert buyer.get(f"/api/menu/photos/{second}").status_code == 404
+        assert admin.post("/api/admin/menu/publish", json=publication).status_code == 200
+        assert buyer.get("/api/customer/menu").json()["items"][0]["photo_id"] == second
+        assert buyer.get(f"/api/menu/photos/{second}").status_code == 200
+        assert admin.post(edit_url, json=dict(dish, photo_base64=None)).json()["photo_id"] is None
+        assert admin.post("/api/admin/menu/publish", json=publication).status_code == 200
+        assert buyer.get("/api/customer/menu").json()["items"][0]["photo_id"] is None
+        assert buyer.get(f"/api/menu/photos/{second}").status_code == 404
 
 
 def test_menu_orders_and_isolation(db_engine, monkeypatch):

@@ -5,19 +5,48 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Numeric, String, delete, func, select
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Numeric, String, cast, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .accounts import Customer, CustomerSession, allow_write, database_session, normalize_mobile
-from .config import MEAL_SERVICE_TIME
 from .database import Base
+from .delivery import DeliveryPincode, DeliveryPincodeInput
 from .food import RegularOrder
-from .meals import CreditEntry, IST, MealBooking, aware, correction_allowed
+from .meals import CreditEntry, IST, MealBooking, aware, correction_allowed, now_ist
 from .staff import KitchenTask, MealAttendance
-from .subscriptions import MealPlan, Subscription, admin_account, describe, local_today, plan_terms
+from .subscriptions import (MealPlan, Subscription, SubscriptionPaymentRequest, admin_account,
+                            describe, local_today, plan_terms, payment_request_conflict)
+from .timings import CUTOFF_HOURS, MealTiming, TimingProposal, lock_timings, service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api/admin")
+
+
+def delivery_pincode_details(db, account):
+    rows = db.scalars(select(DeliveryPincode).order_by(DeliveryPincode.pincode))
+    return {"admin": admin_profile(account), "pincodes": [{"pincode": row.pincode, "enabled": row.enabled,
+            "updated_at": aware(row.updated_at)} for row in rows]}
+
+
+@router.get("/delivery-pincodes")
+def delivery_pincodes(account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
+    return delivery_pincode_details(db, account)
+
+
+@router.post("/delivery-pincodes", dependencies=[Depends(allow_write)])
+def save_delivery_pincode(data: DeliveryPincodeInput, account: Customer = Depends(admin_account),
+                          db: Session = Depends(database_session)):
+    row = db.get(DeliveryPincode, data.pincode, with_for_update=True)
+    if not row:
+        row = DeliveryPincode(pincode=data.pincode)
+        db.add(row)
+    row.enabled, row.updated_by, row.updated_at = data.enabled, account.id, datetime.now(timezone.utc)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "PIN code was updated concurrently. Refresh and try again.") from None
+    return delivery_pincode_details(db, account)
 
 
 class InventoryItem(Base):
@@ -42,16 +71,6 @@ class InventoryMovement(Base):
     reorder_level: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     reason: Mapped[str] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-
-class TimingProposal(Base):
-    __tablename__ = "timing_proposals"
-    __table_args__ = (CheckConstraint("id = 1", name="ck_single_timing_proposal"),)
-    id: Mapped[int] = mapped_column(primary_key=True)
-    starts_at: Mapped[str | None] = mapped_column(String(5))
-    ends_at: Mapped[str | None] = mapped_column(String(5))
-    updated_by: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Input(BaseModel):
@@ -105,11 +124,12 @@ class StockEdit(StockInput):
 class TimingInput(Input):
     starts_at: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
     ends_at: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    effective_on: date
 
     @model_validator(mode="after")
     def valid_range(self):
-        if self.ends_at <= self.starts_at:
-            raise ValueError("Lunch must end after its start on the same day.")
+        if self.starts_at < "03:00" or self.ends_at <= self.starts_at:
+            raise ValueError("Lunch, its cutoff and reminder must fall on the same day, with the end after the start.")
         return self
 
 
@@ -274,31 +294,61 @@ def edit_stock(item_id: int, data: StockEdit, account: Customer = Depends(admin_
     return stock_details(row)
 
 
-def timing_details(db, account, proposal):
-    now = datetime.now(IST)
-    start = proposal.starts_at if proposal else None
-    end = proposal.ends_at if proposal else None
-    proposed = start or MEAL_SERVICE_TIME
-    cutoff = datetime.combine(now.date(), time.fromisoformat(proposed), IST) - timedelta(hours=4)
+def timing_details(db, account):
+    lock_timings(db)
+    now = now_ist()
+    versions = timing_versions(db)
+    start, end = timing_for(now.date(), versions)
+    _, _, cutoff = service_window(now.date(), versions)
     future = db.scalar(select(func.count()).select_from(MealBooking).where(
-        MealBooking.cutoff_at > now, MealBooking.closed_at.is_(None), MealBooking.skip_requested_at.is_(None)))
-    return {"admin": admin_profile(account), "active_start": MEAL_SERVICE_TIME, "starts_at": start,
-            "ends_at": end, "cutoff": cutoff.strftime("%H:%M"), "future_bookings": future,
-            "saved": bool(start)}
+        MealBooking.service_date > now.date(), MealBooking.closed_at.is_(None)))
+    return {"admin": admin_profile(account), "active_start": start, "active_end": end,
+            "cutoff": cutoff.strftime("%H:%M"), "cutoff_hours": CUTOFF_HOURS,
+            "earliest_effective_on": now.date() + timedelta(days=1), "future_bookings": future,
+            "scheduled": [{"effective_on": row.effective_on, "starts_at": row.starts_at, "ends_at": row.ends_at}
+                          for row in reversed(versions) if row.effective_on > now.date()]}
 
 
 @router.get("/timings")
 def timings(account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
-    return timing_details(db, account, db.get(TimingProposal, 1))
+    return timing_details(db, account)
 
 
 @router.post("/timings", dependencies=[Depends(allow_write)])
-def propose_timings(data: TimingInput, account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
-    row = db.scalar(select(TimingProposal).where(TimingProposal.id == 1).with_for_update())
+def schedule_timings(data: TimingInput, account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
+    from .notifications import Notification
+    lock_timings(db, exclusive=True)
+    now = now_ist()
+    effective_on = data.effective_on
+    if effective_on <= now.date():
+        raise HTTPException(422, "Choose tomorrow or a later effective date.")
+    versions = timing_versions(db)
+    next_date = min((row.effective_on for row in versions if row.effective_on > effective_on), default=None)
+    conditions = [MealBooking.service_date >= effective_on]
+    if next_date:
+        conditions.append(MealBooking.service_date < next_date)
+    bookings = list(db.scalars(select(MealBooking).where(*conditions)))
+    if any(booking.closed_at or aware(booking.cutoff_at) <= now for booking in bookings) or db.scalar(
+            select(CreditEntry.id).join(MealBooking).where(*conditions).limit(1)) is not None:
+        raise HTTPException(409, "The schedule affects a closed or charged booking. Choose a later effective date.")
+    reminder_key = "booking:" + cast(MealBooking.id, String) + ":reminder"
+    if db.scalar(select(Notification.id).join(MealBooking, Notification.event_key == reminder_key)
+                 .where(*conditions).limit(1)) is not None:
+        raise HTTPException(409, "Customers have already received a cutoff reminder for an affected date. Choose a later date.")
+
+    row = db.get(MealTiming, effective_on)
+    if row is None:
+        row = MealTiming(effective_on=effective_on)
+        db.add(row)
     row.starts_at, row.ends_at = data.starts_at, data.ends_at
-    row.updated_by, row.updated_at = account.id, datetime.now(timezone.utc)
+    row.updated_by, row.updated_at = account.id, now.astimezone(timezone.utc)
+    for booking in bookings:
+        start, end, cutoff = service_window(booking.service_date, [row])
+        booking.service_at = start.astimezone(timezone.utc)
+        booking.service_end_at = end.astimezone(timezone.utc)
+        booking.cutoff_at = cutoff.astimezone(timezone.utc)
     db.commit()
-    return timing_details(db, account, row)
+    return timing_details(db, account)
 
 
 def month_bounds(month: date):
@@ -388,6 +438,17 @@ def transactions(month: date | None = None, account: Customer = Depends(admin_ac
                            "confirmed_at": paid, "status": status,
                            "can_confirm": status == "pending" and row.payment_method == "counter" and
                            (kind == "subscription" or service_date == today)})
+    request = SubscriptionPaymentRequest
+    rows = db.execute(select(request, Customer.full_name).join(Customer, Customer.id == request.customer_id).where(
+        request.subscription_id.is_(None), ((request.paid_at >= low) & (request.paid_at < high)) |
+        (request.paid_at.is_(None) & (request.starts_on >= start) & (request.starts_on < finish))))
+    for row, name in rows:
+        status = "review" if row.paid_at else "pending" if row.starts_on >= today else "closed"
+        result.append({"id": row.id, "kind": "subscription_request", "customer_name": name,
+                       "description": row.plan_name, "amount": row.price_rupees, "payment_method": row.payment_method,
+                       "service_date": row.starts_on, "confirmed_at": aware(row.paid_at) if row.paid_at else None,
+                       "status": status, "can_confirm": status == "pending" and row.payment_method == "counter" and
+                       not payment_request_conflict(db, row, today)})
     result.sort(key=lambda row: (row["confirmed_at"].astimezone(IST).date() if row["confirmed_at"] else
                                  row["service_date"], row["kind"], row["id"]), reverse=True)
     return {"admin": admin_profile(account), "month": start, "transactions": result}
@@ -413,8 +474,9 @@ def overview(account: Customer = Depends(admin_account), db: Session = Depends(d
                                                               KitchenTask.status == "completed"))))
     low_stock = db.scalars(select(InventoryItem).where(InventoryItem.quantity <= InventoryItem.reorder_level)
                            .order_by(InventoryItem.name))
-    pending_payments = db.scalar(select(func.count()).select_from(Subscription).where(
-        Subscription.confirmed_at.is_(None), Subscription.starts_on >= today))
+    pending_payments = db.scalar(select(func.count()).select_from(SubscriptionPaymentRequest).where(
+        SubscriptionPaymentRequest.subscription_id.is_(None),
+        SubscriptionPaymentRequest.paid_at.is_(None), SubscriptionPaymentRequest.starts_on >= today))
     candidates = db.execute(select(MealBooking, Subscription).join(Subscription).where(
         MealBooking.skip_requested_at.is_not(None), MealBooking.id.in_(charged_bookings()),
         Subscription.ends_on >= today, MealBooking.service_date <= today))

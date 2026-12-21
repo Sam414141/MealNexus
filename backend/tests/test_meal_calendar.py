@@ -13,7 +13,6 @@ from test_customer_accounts import db_engine
 
 def test_calendar_skips_ledger_and_authorization(db_engine, monkeypatch):
     monkeypatch.setattr(accounts, "_attempts", {})
-    monkeypatch.setattr(meals, "MEAL_SERVICE_TIME", "13:00")
     today = local_today()
     cutoff = meals.service_times(today)[1]
     clock = [cutoff - timedelta(hours=1)]

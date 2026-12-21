@@ -90,7 +90,6 @@ def test_connected_system_workflow(db_engine, monkeypatch):
     monkeypatch.setattr(accounts, "_window_end", 0.0)
     today = subscriptions.local_today()
     service_day = today + timedelta(days=1)
-    monkeypatch.setattr(meals, "MEAL_SERVICE_TIME", "13:00")
     monkeypatch.setattr(meals, "engine", db_engine)
     cutoff = meals.service_times(service_day)[1]
     clock = [cutoff - timedelta(minutes=40)]
@@ -118,8 +117,9 @@ def test_connected_system_workflow(db_engine, monkeypatch):
         order = buyer.post("/api/customer/subscriptions", json={"plan":"starter","starts_on":str(service_day),
                            "expected_version":plan["version"]})
         assert order.status_code == 201
-        sub_id = order.json()["id"]
-        assert manager.post(f"/api/admin/counter-payments/{sub_id}/confirm").status_code == 200
+        confirmed = manager.post(f"/api/admin/counter-payments/{order.json()['id']}/confirm")
+        assert confirmed.status_code == 200
+        sub_id = confirmed.json()["id"]
         with Session(db_engine) as db:
             queued = db.scalar(select(notifications.Notification).join(email_notifications.NotificationEmail)
                                .where(notifications.Notification.event_key == f"sub:{sub_id}:confirmed"))

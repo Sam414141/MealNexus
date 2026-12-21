@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { AdminShell, AdminTabs, PanelHeading, Table, Tag } from './AdminShared'
@@ -8,7 +9,7 @@ export default function InventoryAdmin() {
   const { data, refresh, setError, handleError } = state
   const [editing, setEditing] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   async function save(event) {
     event.preventDefault()
     const fields = Object.fromEntries(new FormData(event.currentTarget))
@@ -17,14 +18,13 @@ export default function InventoryAdmin() {
     try {
       await api.post('/admin/inventory' + (editing.id ? '/' + editing.id : ''),
         editing.id ? { ...fields, version: editing.version } : fields)
-      setNotice('Ingredient stock saved.')
+      showNotice('Ingredient stock saved.')
       setEditing(null)
       refresh()
     } catch (err) { handleError(err) } finally { setBusy(false) }
   }
   return <AdminShell {...state} title="Payments, Inventory & Reports" subtitle="Review transactions, basic ingredient stock levels and operational summaries.">
     <AdminTabs />
-    {notice && <p role="status">{notice}</p>}
     {editing && <section><h2>{editing.id ? 'Edit stock · ' + editing.name : 'Add ingredient'}</h2>
       <form className="admin-form" key={editing.id || 'new'} onSubmit={save}>
         {!editing.id && <><label>Ingredient<input name="name" required maxLength={100} /></label>

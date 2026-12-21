@@ -1,55 +1,68 @@
 import { useState } from 'react'
+import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { AdminShell, Tag } from './AdminShared'
+import { formatDate } from '../customer/subscriptionUtils'
 
-function cutoff(start) {
+function cutoff(start, hoursBefore) {
   const [hours, minutes] = start.split(':').map(Number)
-  return String((hours + 20) % 24).padStart(2, '0') + ':' + String(minutes).padStart(2, '0')
+  return String((hours + 24 - hoursBefore) % 24).padStart(2, '0') + ':' + String(minutes).padStart(2, '0')
 }
 
-function ProposedSchedule({ data, refresh, handleError, setError }) {
-  const [start, setStart] = useState(data.starts_at || data.active_start)
-  const [end, setEnd] = useState(data.ends_at || '')
+function ScheduleSettings({ data, setData, refresh, handleError, setError }) {
+  const [start, setStart] = useState(data.active_start)
+  const [end, setEnd] = useState(data.active_end)
+  const [effectiveOn, setEffectiveOn] = useState(data.earliest_effective_on)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const showNotice = useToastMessage()
   async function save(event) {
     event.preventDefault()
+    const schedule = Object.fromEntries(new FormData(event.currentTarget))
     setBusy(true)
     setError('')
     try {
-      await api.post('/admin/timings', { starts_at: start, ends_at: end })
-      setNotice('Proposal saved. Current service and cutoff times remain in effect.')
+      const result = await api.post('/admin/timings', schedule)
+      setData(result.data)
+      showNotice('Lunch timings scheduled from ' + formatDate(schedule.effective_on) + '.')
     } catch (err) { handleError(err) } finally { setBusy(false) }
   }
   return <>
-    <div className="admin-heading"><Tag tone="pending">Policy under review · demo configuration</Tag>
-      <button onClick={refresh} type="button">Refresh proposal</button></div>
-    {notice && <p role="status">{notice}</p>}
+    <div className="admin-heading"><Tag tone="paid">Current lunch: {data.active_start} – {data.active_end} IST</Tag>
+      <button onClick={refresh} type="button">Refresh schedule</button></div>
     <div className="admin-grid">
-      <section><h2>Proposed Service Schedule</h2>
+      <section><h2>Schedule Service Timings</h2>
         <form className="admin-form" onSubmit={save}>
           <label className="admin-wide">Meal type<input value="Lunch (Subscription & Regular)" readOnly /></label>
-          <label>Service Start (IST)<input type="time" value={start} onChange={event => setStart(event.target.value)} required /></label>
-          <label>Service End (IST)<input type="time" value={end} onChange={event => setEnd(event.target.value)} required /></label>
-          <button className="action-primary admin-wide" disabled={busy || !start || !end || end <= start}>{busy ? 'Saving…' : 'Save Proposed Schedule'}</button>
+          <label className="admin-wide">Effective Date<input name="effective_on" type="date" min={data.earliest_effective_on} value={effectiveOn} onInput={event => setEffectiveOn(event.currentTarget.value)} required /></label>
+          <label>Service Start (IST)<input name="starts_at" type="time" min="03:00" value={start} onInput={event => setStart(event.currentTarget.value)} required /></label>
+          <label>Service End (IST)<input name="ends_at" type="time" value={end} onInput={event => setEnd(event.currentTarget.value)} required /></label>
+          <button className="action-primary admin-wide" disabled={busy || !effectiveOn || effectiveOn < data.earliest_effective_on || !start || !end || start < '03:00' || end <= start}>{busy ? 'Saving…' : 'Schedule timings'}</button>
         </form>
       </section>
       <section><h2>Cutoff & Impact Preview</h2>
         <dl className="admin-preview">
-          <div><dt>Calculated 4-hour cutoff</dt><dd>{start ? cutoff(start) + ' IST' + (start < '04:00' ? ' (previous day)' : '') : '—'}</dd></div>
+          <div><dt>Calculated {data.cutoff_hours}-hour cutoff</dt><dd>{start ? cutoff(start, data.cutoff_hours) + ' IST' : '—'}</dd></div>
           <div><dt>Existing future lunches</dt><dd>{data.future_bookings} bookings</dd></div>
-          <div><dt>Current demo service start</dt><dd>{data.active_start} IST</dd></div>
+          <div><dt>Current cancellation cutoff</dt><dd>{data.cutoff} IST</dd></div>
         </dl>
-        <p>Saved proposals await policy approval. Existing booking cutoffs and the demo worker use the current configuration.</p>
+        <p>Timing changes start on the selected future date. Affected open bookings follow the new schedule. Skips preserve credits through the cutoff.</p>
       </section>
     </div>
+    <section><h2>Upcoming timing changes</h2>
+      {data.scheduled.length === 0 ? <p>No upcoming changes.</p> : <ul className="subscription-list">
+        {data.scheduled.map(row => <li key={row.effective_on}>
+          <div><b>{formatDate(row.effective_on)}</b><p>{row.starts_at} – {row.ends_at} IST · Cutoff {cutoff(row.starts_at, data.cutoff_hours)} IST</p></div>
+          <button type="button" disabled={busy} onClick={() => { setEffectiveOn(row.effective_on); setStart(row.starts_at); setEnd(row.ends_at) }}>Edit</button>
+        </li>)}
+      </ul>}
+    </section>
   </>
 }
 
 export default function TimingsAdmin() {
   const state = usePortalData('/admin/timings', 'admin')
-  return <AdminShell {...state} title="Meal Service Timing Settings" subtitle="Propose lunch service timings and preview the cutoff.">
-    {state.data && <ProposedSchedule {...state} />}
+  return <AdminShell {...state} title="Meal Service Timing Settings" subtitle="Schedule future lunch service timings and preview the cancellation cutoff.">
+    {state.data && <ScheduleSettings {...state} />}
   </AdminShell>
 }

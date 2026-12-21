@@ -47,6 +47,7 @@ for (const [path, heading] of [
   ['/admin/staff', 'User &amp; Staff Management'],
   ['/admin/plans', 'Plans &amp; Subscriptions'],
   ['/admin/timings', 'Meal Service Timing Settings'],
+  ['/admin/delivery', 'Tiffin Delivery Settings'],
   ['/admin/inventory', 'Payments, Inventory &amp; Reports'],
   ['/admin/reports', 'Payments, Inventory &amp; Reports'],
   ['/staff/kitchen', 'Kitchen Preparation Queue'],
@@ -63,6 +64,8 @@ for (const [path, heading] of [
       assert.match(html, /Sign in to your account/)
       assert.match(html, /type="password"/)
       assert.match(html, /href="\/register"/)
+      assert.doesNotMatch(html, /Integrated Mess Management|Access your Customer, Staff, or Admin workspace|workspace opens automatically/)
+      assert.doesNotMatch(html, /signin-error/)
     }
     if (path === '/forgot-password') {
       assert.match(html, /Email Address/)

@@ -1,5 +1,6 @@
 """Optional integration tests using a uniquely named disposable PostgreSQL schema."""
 import os
+from datetime import datetime, time, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -19,6 +20,11 @@ from test_final_integration import (
     test_profile_and_password_recovery as profile_workflow,
 )
 from test_email_notifications import test_email_preferences_and_delivery as email_workflow
+from test_meal_timings import test_finalized_timing_workflow as timing_workflow
+from test_qr_attendance import test_qr_attendance_workflow as qr_workflow
+from test_service_preferences import test_service_preference_workflow as service_workflow
+from test_food_orders import test_food_photo_workflow as photo_workflow
+from app.timings import IST
 
 
 @pytest.fixture
@@ -53,7 +59,7 @@ def postgres_engine(monkeypatch):
         command.downgrade(config, "0008_admin_controls")
         command.upgrade(config, "head")
         with isolated.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010_email_notifications"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0015_food_photos"
             assert connection.scalar(text("SELECT is_active FROM customers WHERE email='legacy@example.test'"))
         command.downgrade(config, "0009_customer_completion")
         command.upgrade(config, "head")
@@ -78,6 +84,84 @@ def test_connected_system_postgresql(postgres_engine, monkeypatch):
 
 def test_email_workflow_postgresql(postgres_engine, monkeypatch):
     email_workflow(postgres_engine, monkeypatch)
+
+
+def test_timing_workflow_postgresql(postgres_engine, monkeypatch):
+    timing_workflow(postgres_engine, monkeypatch)
+
+
+def test_qr_workflow_postgresql(postgres_engine, monkeypatch):
+    qr_workflow(postgres_engine, monkeypatch)
+
+
+def test_service_preferences_postgresql(postgres_engine, monkeypatch):
+    service_workflow(postgres_engine, monkeypatch)
+
+
+def test_food_photos_postgresql(postgres_engine, monkeypatch):
+    photo_workflow(postgres_engine, monkeypatch)
+
+
+def test_paid_subscription_migration_and_concurrency(postgres_engine):
+    from test_admin_controls import admin_fixture, client
+    from app.subscriptions import local_today
+    cfg = Config("alembic.ini")
+    command.downgrade(cfg, "0012_attendance_qr")
+    today = local_today()
+    with postgres_engine.begin() as db:
+        customer = db.scalar(text("SELECT id FROM customers WHERE email='legacy@example.test'"))
+        statement = text("INSERT INTO subscriptions (customer_id,plan_name,price_rupees,credits,starts_on,ends_on,confirmed_at) "
+                         "VALUES (:customer,'Legacy Plan',100,2,:starts,:ends,:paid) RETURNING id")
+        paid = db.scalar(statement, {"customer": customer, "starts": today-timedelta(days=2),
+                "ends": today-timedelta(days=1), "paid": datetime.now(IST)})
+        pending = db.scalar(statement, {"customer": customer, "starts": today,
+                "ends": today+timedelta(days=1), "paid": None})
+    command.upgrade(cfg, "head")
+    with postgres_engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM subscriptions WHERE customer_id=:customer"), {"customer": customer}) == 1
+        assert db.scalar(text("SELECT subscription_id FROM subscription_payment_requests WHERE id=:paid"), {"paid": paid}) == paid
+        assert db.scalar(text("SELECT subscription_id FROM subscription_payment_requests WHERE id=:pending"), {"pending": pending}) is None
+    _, buyer_id, _ = admin_fixture(postgres_engine)
+    with client("customer") as buyer:
+        requests = [buyer.post("/api/customer/subscriptions", json={"plan": plan, "starts_on": str(today)}).json()["id"]
+                    for plan in ("starter", "standard")]
+        assert min(requests) > max(paid, pending)
+    def confirm(request_id):
+        with client("admin") as manager:
+            return manager.post(f"/api/admin/counter-payments/{request_id}/confirm").status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(confirm, requests)) == [200, 409]
+    with postgres_engine.connect() as db:
+        assert db.scalar(text("SELECT count(*) FROM subscriptions WHERE customer_id=:buyer"), {"buyer": buyer_id}) == 1
+
+
+def test_legacy_timing_migration_postgresql(postgres_engine):
+    cfg = Config("alembic.ini")
+    command.downgrade(cfg, "0010_email_notifications")
+    today = datetime.now(IST).date()
+    past = today - timedelta(days=1)
+    future = today + timedelta(days=2)
+    with postgres_engine.begin() as db:
+        customer_id = db.scalar(text("SELECT id FROM customers WHERE email='legacy@example.test'"))
+        subscription_id = db.scalar(text("INSERT INTO subscriptions (customer_id,plan_name,price_rupees,credits,starts_on,ends_on,confirmed_at) "
+            "VALUES (:customer,'Legacy Plan',100,2,:starts,:ends,:confirmed) RETURNING id"),
+            {"customer": customer_id, "starts": past, "ends": future, "confirmed": datetime.combine(past, time(8), IST)})
+        booking_ids = []
+        for day in (past, future):
+            booking_ids.append(db.scalar(text("INSERT INTO meal_bookings (subscription_id,service_date,service_at,cutoff_at) "
+                "VALUES (:sub,:day,:service,:cutoff) RETURNING id"),
+                {"sub": subscription_id, "day": day, "service": datetime.combine(day, time(13), IST),
+                 "cutoff": datetime.combine(day, time(9), IST)}))
+        db.execute(text("INSERT INTO credit_entries (booking_id,delta,created_at) VALUES (:booking,-1,:created)"),
+                   {"booking": booking_ids[0], "created": datetime.combine(past, time(9, 1), IST)})
+    command.upgrade(cfg, "head")
+    with postgres_engine.connect() as db:
+        old, new = db.execute(text("SELECT cutoff_at,service_end_at FROM meal_bookings WHERE subscription_id=:sub ORDER BY service_date"),
+                              {"sub": subscription_id}).all()
+        assert old.cutoff_at.astimezone(IST).time() == time(9) and old.service_end_at is None
+        assert new.cutoff_at.astimezone(IST).time() == time(11)
+        assert new.service_end_at.astimezone(IST).time() == time(15)
+        assert db.scalar(text("SELECT count(*) FROM credit_entries WHERE booking_id=:booking"), {"booking": booking_ids[0]}) == 1
 
 
 def test_profile_recovery_postgresql(postgres_engine, monkeypatch):
