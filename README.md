@@ -35,7 +35,7 @@ npm.cmd run dev
 
 Register, choose a meal plan, and use Razorpay Test Mode or pay at the counter. Admins confirm counter receipts. Local test admin credentials are in backend/.env.admin-local if already provisioned.
 
-For scheduling, open Meal Calendar after payment. The demo worker runs every 30 seconds, lunch is 13:00 IST (configurable via MEAL_SERVICE_TIME), and the skip cutoff is four hours earlier. Admins can review recorded deductions under Scheduling & Credit Review. Keep the worker running to materialize and charge scheduled lunches.
+For scheduling, open Meal Calendar after payment. Lunch defaults to 13:00–15:00 IST; skip by 11:00 IST to preserve a credit, with a 10:00 reminder. Admins schedule future changes under Service Timings, maintaining the two-hour cutoff and one-hour reminder. The worker runs every 30 seconds and charges once after cutoff; plan validity stays fixed. Stop the worker before applying migration 0011, which updates eligible open bookings and retains historical, settled or already-reminded booking snapshots.
 
 For regular food orders, admins add catalog items and publish a dated menu in Daily Menu Editor. Customers browse today's menu, order food and pay at the counter or via Razorpay Test Mode. Admins confirm counter receipts in Regular food orders. Meal History shows subscription and regular-order records.
 

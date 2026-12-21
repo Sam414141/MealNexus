@@ -14,6 +14,7 @@ from .database import Base
 from .food import RegularOrder, menu_for, menu_items, order_lines
 from .meals import CreditEntry, MealBooking, aware, now_ist
 from .subscriptions import Subscription, admin_account
+from .timings import service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api")
 Source = Literal["booking", "order"]
@@ -182,6 +183,9 @@ def source_detail(db, kind, record, customer, lunch_items):
 @router.get("/staff/queue")
 def kitchen_queue(account: Customer = Depends(staff_account), db: Session = Depends(database_session)):
     today = now_ist().date()
+    versions = timing_versions(db)
+    start, end = timing_for(today, versions)
+    _, _, cutoff = service_window(today, versions)
     menu = menu_for(db, today)
     lunch_items = [item["name"] for item in menu_items(db, menu) if item["available"] and item["subscription_lunch"]]
     bookings = db.execute(select(MealBooking, Subscription, Customer)
@@ -198,7 +202,8 @@ def kitchen_queue(account: Customer = Depends(staff_account), db: Session = Depe
         MealBooking.closed_at.is_(None), Subscription.confirmed_at.is_not(None),
         ~MealBooking.id.in_(select(CreditEntry.booking_id).where(CreditEntry.delta == 1)))))
     return {"staff": {"full_name": account.full_name}, "today": today, "menu_available": bool(lunch_items),
-            "orders": records, "tomorrow_forecast": len(forecast)}
+            "orders": records, "tomorrow_forecast": len(forecast),
+            "service_time": start, "service_end": end, "cutoff": cutoff.strftime("%H:%M")}
 
 
 @router.post("/staff/kitchen/{kind}/{record_id}", dependencies=[Depends(allow_write)])

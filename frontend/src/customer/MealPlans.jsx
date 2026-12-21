@@ -92,7 +92,7 @@ export default function MealPlans() {
           <h2>Plan Rules &amp; Benefits</h2>
           <div className="rules-grid">
             <div><CalendarCheck size={20} /><div><b>Start Date &amp; Fixed Validity</b><p>Choose when the confirmed plan begins. Validity starts on that date.</p></div></div>
-            <div><Clock3 size={20} /><div><b>Cancellation Cutoff</b><p>Eligible on-time skips preserve lunch credits. Exact service rules are pending.</p></div></div>
+            <div><Clock3 size={20} /><div><b>Cancellation Cutoff</b><p>Skip by the displayed cutoff, normally two hours before lunch, to preserve your credit.</p></div></div>
             <div><CalendarClock size={20} /><div><b>Meal Scheduling</b><p>Meals are scheduled on a rolling seven-day window in Meal Calendar.</p></div></div>
             <div><Monitor size={20} /><div><b>Renewal Without Top-Ups</b><p>Choose another plan with dates that do not overlap reserved dates.</p></div></div>
           </div>

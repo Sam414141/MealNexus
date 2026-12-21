@@ -1,5 +1,5 @@
 """Lunch scheduling and auditable prepaid credit transactions."""
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -7,11 +7,10 @@ from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueCons
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .accounts import Customer, allow_write, database_session
-from .config import MEAL_SERVICE_TIME
 from .database import Base, engine
 from .subscriptions import Subscription, admin_account, customer_account, describe
+from .timings import IST, CUTOFF_HOURS, lock_timings, service_window, timing_for, timing_versions
 
-IST = timezone(timedelta(hours=5, minutes=30))
 WINDOW = 7
 router = APIRouter(prefix="/api")
 
@@ -28,6 +27,7 @@ class MealBooking(Base):
     subscription_id: Mapped[int] = mapped_column(ForeignKey("subscriptions.id"), index=True)
     service_date: Mapped[date] = mapped_column(index=True)
     service_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    service_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cutoff_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     skip_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -73,9 +73,9 @@ def aware(value):
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def service_times(day):
-    service = datetime.combine(day, time.fromisoformat(MEAL_SERVICE_TIME), tzinfo=IST)
-    return service, service - timedelta(hours=4)
+def service_times(day, versions=()):
+    service, _, cutoff = service_window(day, versions)
+    return service, cutoff
 
 
 def days_between(start, end):
@@ -110,11 +110,12 @@ def requestable(subscription, day, cutoff, now):
             aware(subscription.confirmed_at) <= cutoff and now <= cutoff)
 
 
-def make_booking(subscription_id, day):
-    service, cutoff = service_times(day)
+def make_booking(subscription_id, day, versions=()):
+    service, finish, cutoff = service_window(day, versions)
     # Store UTC for consistency between PostgreSQL and disposable SQLite tests.
     return MealBooking(subscription_id=subscription_id, service_date=day,
                        service_at=service.astimezone(timezone.utc),
+                       service_end_at=finish.astimezone(timezone.utc),
                        cutoff_at=cutoff.astimezone(timezone.utc))
 
 
@@ -134,6 +135,7 @@ def settle_and_schedule(db, subscription, now):
     """Caller holds the subscription row lock for all ledger and booking writes."""
     bookings = booking_entries(db, subscription.id)
     ledger = ledger_entries(db, subscription.id)
+    versions = timing_versions(db)
     remaining = subscription.credits + sum(sum(entries) for entries in ledger.values())
     utc_now = now.astimezone(timezone.utc)
     debits = []
@@ -156,8 +158,8 @@ def settle_and_schedule(db, subscription, now):
                             min(subscription.ends_on, now.date() + timedelta(days=WINDOW - 1))):
         if remaining <= reserved:
             break
-        if day not in bookings and requestable(subscription, day, service_times(day)[1], now):
-            db.add(make_booking(subscription.id, day))
+        if day not in bookings and requestable(subscription, day, service_times(day, versions)[1], now):
+            db.add(make_booking(subscription.id, day, versions))
             reserved += 1
     if debits:
         db.flush()
@@ -180,6 +182,7 @@ def scheduler_tick():
             ))))
     for subscription_id in ids:
         with Session(engine) as db:
+            lock_timings(db)
             subscription = db.scalar(select(Subscription).where(
                 Subscription.id == subscription_id).with_for_update())
             if subscription and subscription.confirmed_at:
@@ -193,13 +196,19 @@ def scheduler_tick():
 
 def calendar_details(db, subscription, now):
     from .staff import attendance_for, customer_task_state
+    lock_timings(db)
+    versions = timing_versions(db)
     bookings = booking_entries(db, subscription.id)
     ledger = ledger_entries(db, subscription.id)
     remaining = subscription.credits + sum(sum(entries) for entries in ledger.values())
     days = []
     for day in days_between(subscription.starts_on, subscription.ends_on):
         booking = bookings.get(day)
-        service, cutoff = (aware(booking.service_at), aware(booking.cutoff_at)) if booking else service_times(day)
+        if booking:
+            service, cutoff = aware(booking.service_at), aware(booking.cutoff_at)
+            finish = aware(booking.service_end_at) if booking.service_end_at else None
+        else:
+            service, finish, cutoff = service_window(day, versions)
         entries = ledger.get(booking.id, {}) if booking else {}
         can_skip = requestable(subscription, day, cutoff, now) and not entries and not (
             booking and (booking.skip_requested_at or booking.closed_at))
@@ -213,7 +222,7 @@ def calendar_details(db, subscription, now):
                      "service_mode": booking.service_mode if booking else "dine_in",
                      "attendance_verified_at": aware(attendance.verified_at) if attendance else None,
                      **(customer_task_state(db, "booking", booking.id) if booking else {}),
-                     "service_at": service, "cutoff_at": cutoff,
+                     "service_at": service, "service_end_at": finish, "cutoff_at": cutoff,
                      "skip_requested_at": aware(booking.skip_requested_at) if booking and booking.skip_requested_at else None,
                      "charged_at": aware(entries[-1].created_at) if -1 in entries else None,
                      "reversed_at": aware(entries[1].created_at) if 1 in entries else None})
@@ -223,16 +232,19 @@ def calendar_details(db, subscription, now):
 @router.get("/customer/calendar")
 def calendar(account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
     now = now_ist()
+    lock_timings(db)
+    start, end = timing_for(now.date(), timing_versions(db))
     rows = db.scalars(select(Subscription).where(Subscription.customer_id == account.id,
                       Subscription.confirmed_at.is_not(None)).order_by(Subscription.starts_on.desc()))
     return {"customer": {"id": account.id, "full_name": account.full_name}, "today": now.date(),
-            "window_days": WINDOW, "service_time": MEAL_SERVICE_TIME,
+            "window_days": WINDOW, "service_time": start, "service_end": end, "cutoff_hours": CUTOFF_HOURS,
             "subscriptions": [calendar_details(db, row, now) for row in rows]}
 
 
 @router.post("/customer/calendar/{subscription_id}/skip", dependencies=[Depends(allow_write)])
 def skip(subscription_id: int, data: SkipRange, account: Customer = Depends(customer_account),
          db: Session = Depends(database_session)):
+    lock_timings(db)
     subscription = db.scalar(select(Subscription).where(
         Subscription.id == subscription_id, Subscription.customer_id == account.id).with_for_update())
     if not subscription or not subscription.confirmed_at:
@@ -242,19 +254,20 @@ def skip(subscription_id: int, data: SkipRange, account: Customer = Depends(cust
     now = now_ist()
     bookings = booking_entries(db, subscription.id)
     ledger = ledger_entries(db, subscription.id)
+    versions = timing_versions(db)
     changed = []
     for day in days_between(data.starts_on, data.ends_on):
         booking = bookings.get(day)
         if booking and booking.skip_requested_at and not ledger.get(booking.id):
             continue
-        cutoff = aware(booking.cutoff_at) if booking else service_times(day)[1]
+        cutoff = aware(booking.cutoff_at) if booking else service_times(day, versions)[1]
         if (not requestable(subscription, day, cutoff, now) or
                 (booking and (booking.closed_at or ledger.get(booking.id)))):
             raise HTTPException(409, f"Skip is unavailable for {day.isoformat()}.")
         if remaining_credits(db, subscription) <= 0:
             raise HTTPException(409, "No credits remain.")
         if not booking:
-            booking = make_booking(subscription.id, day)
+            booking = make_booking(subscription.id, day, versions)
             db.add(booking)
         booking.skip_requested_at = now.astimezone(timezone.utc)
         changed.append(booking)
@@ -277,6 +290,8 @@ def correction_allowed(subscription, booking, entries, now):
 @router.get("/admin/scheduling")
 def admin_scheduling(account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
     now = now_ist()
+    lock_timings(db)
+    start, end = timing_for(now.date(), timing_versions(db))
     rows = db.execute(select(MealBooking, Subscription, Customer.full_name)
                       .select_from(MealBooking).join(Subscription, MealBooking.subscription_id == Subscription.id)
                       .join(Customer, Customer.id == Subscription.customer_id)
@@ -295,7 +310,7 @@ def admin_scheduling(account: Customer = Depends(admin_account), db: Session = D
                        "correction_allowed": correction_allowed(subscription, booking, entries, now),
                        "correction_reason": entries[1].reason if 1 in entries else None})
     return {"admin": {"full_name": account.full_name}, "today": now.date(),
-            "service_time": MEAL_SERVICE_TIME, "window_days": WINDOW, "bookings": result}
+            "service_time": start, "service_end": end, "cutoff_hours": CUTOFF_HOURS, "window_days": WINDOW, "bookings": result}
 
 
 @router.post("/admin/scheduling/{booking_id}/reverse", dependencies=[Depends(allow_write)])

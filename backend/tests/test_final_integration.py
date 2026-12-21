@@ -90,7 +90,6 @@ def test_connected_system_workflow(db_engine, monkeypatch):
     monkeypatch.setattr(accounts, "_window_end", 0.0)
     today = subscriptions.local_today()
     service_day = today + timedelta(days=1)
-    monkeypatch.setattr(meals, "MEAL_SERVICE_TIME", "13:00")
     monkeypatch.setattr(meals, "engine", db_engine)
     cutoff = meals.service_times(service_day)[1]
     clock = [cutoff - timedelta(minutes=40)]

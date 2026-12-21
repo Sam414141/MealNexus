@@ -80,7 +80,7 @@ export default function SchedulingReview() {
             <option value="rolling">Rolling 7 days</option><option value="skipped">Planned skips</option>
             <option value="exceptions">Credit review</option><option value="all">Recent &amp; upcoming records</option>
           </select></label></div>
-        <p>Demo lunch time {data.service_time} IST. Credits are deducted after the 4-hour cutoff.</p>
+        <p>Today's lunch {data.service_time} – {data.service_end} IST. Credits are deducted after each booking's cancellation cutoff.</p>
         {error && <p className="checkout-error" role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {visible.length ? <div className="payment-table-wrap"><table className="payment-table">

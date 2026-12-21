@@ -23,7 +23,7 @@ export default function MealDetails() {
         !meal ? <p role="alert">Meal date not found. <Link to="/customer/calendar">Back to calendar</Link></p> : <>
           <section className="checkout-card meal-detail-stats"><div><small>Meal date</small><b>{formatDate(date)}</b></div>
             <div><small>Meal status</small><b>{mealLabels[meal.status]}</b></div>
-            <div><small>Service time</small><b>{timeLabel(meal.service_at)}</b></div>
+            <div><small>Service time</small><b>{timeLabel(meal.service_at)}{meal.service_end_at && ' – ' + timeLabel(meal.service_end_at)}</b></div>
             <div><small>Skip cutoff</small><b>{timeLabel(meal.cutoff_at)}</b></div></section>
           <div className="checkout-warning"><LockKeyhole size={20} /><div><b>Policy under review</b>
             <p>Daily service overrides and delivery eligibility are pending approval.</p></div></div>

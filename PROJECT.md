@@ -35,21 +35,23 @@
 - Email readiness (feature/email-notifications): Brevo SMTP, verified opt-in email alerts, durable delivery queue and retries. Migration 0010 applied locally with approval; API/database health 200. 56 automated tests, build, dependency checks and responsive email settings passed. Brevo accepted both approved verification/payment test emails using disposable data, verification and opt-in passed, and the queue prevented duplicate delivery. Local API restarted with SMTP enabled; recipient inbox confirmation pending.
 - Shared green fork cursor across sign-in, customer, admin and staff pages; native typing, busy and disabled cursors remain available. All 30 frontend route tests, build, audit and responsive browser cursor checks passed.
 - Password recovery accepts registered email addresses only and shows a completed request state with retry instead of a permanently disabled button. Nine related backend tests, 30 frontend route tests, build and responsive browser checks passed.
+- Meal timing policy (feature/meal-timings): effective-dated admin lunch schedules, two-hour cutoff and one-hour reminder. All 29 backend tests (including migration/concurrent PostgreSQL scheduling), 30 frontend route tests, build, audit and admin/customer preview passed. After approved, verified local backup and migration 0011, six open bookings updated and existing records preserved; nine targeted tests, admin timing endpoints and database health 200 passed.
+- Meal timings security checks: Gitleaks, private credential checks, Trivy npm scan, npm audit, Python OSV and pip check passed. Native Semgrep timed out; both independent rule checks found zero issues. Private ENV files and backup excluded.
 
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.
 - Confirm payment before activation. Reject overlaps. Upcoming plans start on the selected date. Keep regular paid orders separate.
-- Demo lunch at 13:00 IST, skips through four-hour cutoff, rolling seven-day bookings and planned skips within validity. Charge once after cutoff. Eligible skips preserve credits without extending validity. Restore only a proven erroneous debit with a private admin reason. Attendance never charges again.
+- Lunch defaults to 13:00–15:00 IST; cancellation cutoff 11:00, reminder 10:00. Admin timing changes take effect on future dates with a fixed two-hour cutoff. Rolling seven-day bookings and planned skips stay within validity. Charge once after cutoff; eligible skips preserve credits without extending validity. Restore only a proven erroneous debit. Attendance never charges again.
 - Worker starts prospectively and settles existing due bookings on restart. Unrecorded past meals receive no automatic debit.
 - Customer sees own data. Admin provisioning is separate. Administrators can deactivate customers/staff and revoke sessions; admin accounts are protected. Plan edits apply to new purchases only.
 - Regular food orders use published prices and immutable receipt lines, with independent payment confirmation. Subscription service preferences, delivery and order timing policies remain provisional.
 - Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. Kitchen progress and handover are separate from attendance and billing. Tiffin assignment/eligibility remains under review; delivery problems preserve the recorded debit.
 
-- Stock edits record quantities, thresholds, reasons and administrators; automatic ingredient deductions await recipe rules. Report revenue counts confirmed receipts only. Timing proposals are saved for review without activating them.
+- Stock edits record quantities, thresholds, reasons and administrators; automatic ingredient deductions await recipe rules. Report revenue counts confirmed receipts only. Admins schedule future lunch timings with a preserved schedule history.
 
 - Customer recovery uses expiring hashed, single-use email tokens. Password changes revoke sessions. Alerts derive from confirmed transactions/ledger and the scheduler. Address format validation does not determine delivery eligibility.
 
 ## Next
 
-Before deployment: confirm test emails arrived, complete user acceptance testing, production infrastructure, HTTPS and verified backups. User approved retaining demo rules until meal timing, delivery eligibility, cancellation/refunds and recipe stock policies are finalized. Live payments/webhooks remain pending.
+Before deployment: confirm test emails arrived, complete user sign-off, production infrastructure, HTTPS and verified backups. Finalize service preferences, delivery eligibility, cancellation/refunds and recipe stock policies. Live payments/webhooks remain pending.

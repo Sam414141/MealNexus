@@ -136,7 +136,7 @@ export default function MealCalendar() {
           <section><Utensils size={20} /><h2>Remaining Credits</h2><strong>{plan.remaining_credits} / {plan.credits}</strong></section>
           <section><CalendarDays size={20} /><h2>Plan Validity</h2><strong>{formatDate(plan.starts_on)} – {formatDate(plan.ends_on)}</strong></section>
         </div>
-        <div className="calendar-info"><Info size={19} /><p>Lunch schedules up to {data.window_days} days ahead. Skip at least 4 hours before lunch to preserve a credit. Plan validity stays the same.</p></div>
+        <div className="calendar-info"><Info size={19} /><p>Lunch schedules up to {data.window_days} days ahead. Skip by the displayed cutoff, normally {data.cutoff_hours} hours before lunch, to preserve a credit. Plan validity stays the same.</p></div>
         <div className="calendar-layout">
           <section className="calendar-panel">
             <div className="calendar-heading"><h2>{title}</h2><div>
@@ -167,7 +167,7 @@ export default function MealCalendar() {
           <section className="calendar-detail">
             <h2>{chosen ? formatDate(chosen.date) : 'Select a meal date'}</h2>
             {chosen && <><span className={'meal-badge ' + chosen.status}>{mealLabels[chosen.status]}</span>
-              <dl><dt>Meal</dt><dd>Lunch</dd><dt>Service time</dt><dd>{timeLabel(chosen.service_at)}</dd>
+              <dl><dt>Meal</dt><dd>Lunch</dd><dt>Service time</dt><dd>{timeLabel(chosen.service_at)}{chosen.service_end_at && ' – ' + timeLabel(chosen.service_end_at)}</dd>
                 <dt>Skip cutoff</dt><dd>{timeLabel(chosen.cutoff_at)}</dd>
                 <dt>Credits used</dt><dd>{chosen.status === 'charged' ? '1' : '0'}</dd></dl>
               <Link className="action-outline" to={'/customer/calendar/' + plan.id + '/' + chosen.date}>Meal details</Link>

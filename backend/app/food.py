@@ -14,6 +14,7 @@ from .database import Base
 from .meals import MealBooking, CreditEntry, aware, day_status, now_ist
 from .subscriptions import Subscription, VerifyPayment, admin_account, customer_account, local_today
 from . import razorpay_gateway as gateway
+from .timings import timing_for, timing_versions
 
 router = APIRouter(prefix="/api")
 Category = Literal["Thali", "Curry", "Dal & Rice", "Breads & Sides", "Beverage"]
@@ -219,6 +220,7 @@ def publish_menu(data: PublishInput, account: Customer = Depends(admin_account),
 @router.get("/customer/menu")
 def customer_menu(account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
     today = local_today()
+    start, end = timing_for(today, timing_versions(db))
     menu = menu_for(db, today)
     booking = db.scalar(select(MealBooking).join(Subscription).where(
         Subscription.customer_id == account.id, MealBooking.service_date == today,
@@ -227,6 +229,7 @@ def customer_menu(account: Customer = Depends(customer_account), db: Session = D
         CreditEntry.booking_id == booking.id, CreditEntry.delta == 1))
     return {"customer": {"id": account.id, "full_name": account.full_name}, "today": today,
             "published": menu is not None, "items": menu_items(db, menu), "subscription_lunch": has_lunch,
+            "service_time": start, "service_end": end,
             "razorpay_available": gateway.available()}
 
 

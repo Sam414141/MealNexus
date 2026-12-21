@@ -106,7 +106,8 @@ export default function Dashboard() {
       </section>}
       <div className="portal-columns">
         <section><h2>Next Scheduled Lunch</h2><p>{nextMeal ? formatDate(nextMeal.date) + ' · ' +
-          new Date(nextMeal.service_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) + ' IST' : 'You have no scheduled lunches.'}</p>
+          new Date(nextMeal.service_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) +
+          (nextMeal.service_end_at ? ' – ' + new Date(nextMeal.service_end_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) : '') + ' IST' : 'You have no scheduled lunches.'}</p>
           <p><Link to={plan || nextPlan ? '/customer/calendar' : '/customer/plans'}>{plan || nextPlan ? 'Open meal calendar' : 'Browse meal plans'}</Link></p></section>
         <section id="account"><h2>My account</h2><p>{customer.full_name}</p>
           <p><Link to="/customer/profile">Manage profile</Link></p>

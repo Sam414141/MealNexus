@@ -100,7 +100,7 @@ export default function FoodMenu({ ordering = false }) {
     <main className="portal-main food-portal">
       <header className="portal-heading"><div><h1>{title}</h1>
         <p>{ordering ? 'Order extra dishes or standalone meals, separately payable from subscription credits.' :
-          formatDate(data.today) + ' · Lunch menu'}</p></div>
+          formatDate(data.today) + ' · Lunch menu'} · Service {data.service_time} – {data.service_end} IST</p></div>
         {!ordering && <div className="food-heading-actions"><span>{data.published ? 'Menu published' : 'Menu not published'}</span>
           <Link className="action-primary" to="/customer/orders"><ShoppingBag size={16} />Order extra items</Link></div>}</header>
       {data.subscription_lunch && <div className="food-notice"><Info size={18} />

@@ -78,7 +78,8 @@ export function KitchenQueue() {
 
   if (!data) return <Loading title="Kitchen Preparation Queue" error={error} refresh={refresh} />
   return <StaffShell staff={data.staff}>
-    <div className="staff-heading"><div><h1>Kitchen Preparation Queue</h1><p>Committed orders for {formatDate(data.today)} · Pending → Preparing → Ready → Completed</p></div>
+    <div className="staff-heading"><div><h1>Kitchen Preparation Queue</h1><p>Committed orders for {formatDate(data.today)} · Pending → Preparing → Ready → Completed</p>
+      <p>Lunch service {data.service_time} – {data.service_end} IST · Cancellation cutoff {data.cutoff} IST</p></div>
       <button className="action-outline" onClick={refresh} disabled={busy !== null}>Refresh</button></div>
     {!data.menu_available && <div className="staff-warning"><AlertCircle size={18} />Subscription lunch menu is missing or unpublished. Committed orders remain visible.</div>}
     <div className="staff-stats">

@@ -1,5 +1,6 @@
 """Optional integration tests using a uniquely named disposable PostgreSQL schema."""
 import os
+from datetime import datetime, time, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -19,6 +20,8 @@ from test_final_integration import (
     test_profile_and_password_recovery as profile_workflow,
 )
 from test_email_notifications import test_email_preferences_and_delivery as email_workflow
+from test_meal_timings import test_finalized_timing_workflow as timing_workflow
+from app.timings import IST
 
 
 @pytest.fixture
@@ -53,7 +56,7 @@ def postgres_engine(monkeypatch):
         command.downgrade(config, "0008_admin_controls")
         command.upgrade(config, "head")
         with isolated.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010_email_notifications"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0011_meal_timings"
             assert connection.scalar(text("SELECT is_active FROM customers WHERE email='legacy@example.test'"))
         command.downgrade(config, "0009_customer_completion")
         command.upgrade(config, "head")
@@ -78,6 +81,39 @@ def test_connected_system_postgresql(postgres_engine, monkeypatch):
 
 def test_email_workflow_postgresql(postgres_engine, monkeypatch):
     email_workflow(postgres_engine, monkeypatch)
+
+
+def test_timing_workflow_postgresql(postgres_engine, monkeypatch):
+    timing_workflow(postgres_engine, monkeypatch)
+
+
+def test_legacy_timing_migration_postgresql(postgres_engine):
+    cfg = Config("alembic.ini")
+    command.downgrade(cfg, "0010_email_notifications")
+    today = datetime.now(IST).date()
+    past = today - timedelta(days=1)
+    future = today + timedelta(days=2)
+    with postgres_engine.begin() as db:
+        customer_id = db.scalar(text("SELECT id FROM customers WHERE email='legacy@example.test'"))
+        subscription_id = db.scalar(text("INSERT INTO subscriptions (customer_id,plan_name,price_rupees,credits,starts_on,ends_on,confirmed_at) "
+            "VALUES (:customer,'Legacy Plan',100,2,:starts,:ends,:confirmed) RETURNING id"),
+            {"customer": customer_id, "starts": past, "ends": future, "confirmed": datetime.combine(past, time(8), IST)})
+        booking_ids = []
+        for day in (past, future):
+            booking_ids.append(db.scalar(text("INSERT INTO meal_bookings (subscription_id,service_date,service_at,cutoff_at) "
+                "VALUES (:sub,:day,:service,:cutoff) RETURNING id"),
+                {"sub": subscription_id, "day": day, "service": datetime.combine(day, time(13), IST),
+                 "cutoff": datetime.combine(day, time(9), IST)}))
+        db.execute(text("INSERT INTO credit_entries (booking_id,delta,created_at) VALUES (:booking,-1,:created)"),
+                   {"booking": booking_ids[0], "created": datetime.combine(past, time(9, 1), IST)})
+    command.upgrade(cfg, "head")
+    with postgres_engine.connect() as db:
+        old, new = db.execute(text("SELECT cutoff_at,service_end_at FROM meal_bookings WHERE subscription_id=:sub ORDER BY service_date"),
+                              {"sub": subscription_id}).all()
+        assert old.cutoff_at.astimezone(IST).time() == time(9) and old.service_end_at is None
+        assert new.cutoff_at.astimezone(IST).time() == time(11)
+        assert new.service_end_at.astimezone(IST).time() == time(15)
+        assert db.scalar(text("SELECT count(*) FROM credit_entries WHERE booking_id=:booking"), {"booking": booking_ids[0]}) == 1
 
 
 def test_profile_recovery_postgresql(postgres_engine, monkeypatch):
