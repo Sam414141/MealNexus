@@ -3,7 +3,7 @@ import { useToast, useToastMessage } from '../feedback/ToastProvider'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, authError, roleHome } from '../api/client'
 import utensils from './assets/utensils.svg'
-import './signin.css'
+import AuthLayout from './AuthLayout'
 
 export default function CustomerSignIn() {
   const navigate = useNavigate()
@@ -32,8 +32,7 @@ export default function CustomerSignIn() {
   }
 
   return (
-    <main className="signin">
-      <div className="signin-panel">
+    <AuthLayout>
         <div className="signin-brand">
           <span className="signin-mark"><img src={utensils} width="26" height="26" alt="" /></span>
           <h1>MealNexus</h1>
@@ -59,7 +58,6 @@ export default function CustomerSignIn() {
           </form>
         </section>
         <p className="signin-footer">New to Annapurna Mess? <Link to="/register">Create account</Link></p>
-      </div>
-    </main>
+    </AuthLayout>
   )
 }

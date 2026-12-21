@@ -3,7 +3,7 @@ import { useToast } from '../feedback/ToastProvider'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, authError } from '../api/client'
 import utensils from '../signin/assets/utensils.svg'
-import '../signin/signin.css'
+import AuthLayout from '../signin/AuthLayout'
 import './customer.css'
 
 export default function Register() {
@@ -33,7 +33,7 @@ export default function Register() {
     }
   }
 
-  return <main className="signin"><div className="signin-panel">
+  return <AuthLayout>
     <div className="signin-brand">
       <span className="signin-mark"><img src={utensils} width="26" height="26" alt="" /></span>
       <h1>Create account</h1>
@@ -64,5 +64,5 @@ export default function Register() {
       </form>
     </section>
     <p className="signin-footer">Already have an account? <Link to="/signin">Sign In</Link></p>
-  </div></main>
+  </AuthLayout>
 }

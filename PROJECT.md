@@ -44,6 +44,7 @@
 
 - Mobile UI cleanup (items 1–8): compact role navigation, priority meal/QR, responsive tables, fixed checkout/cart actions, clearer calendar and staff attendance/kitchen layouts. Verified at phone, tablet and desktop widths with disposable data, including manual attendance. Pre-push: 32 frontend tests, build, governance, Gitleaks, Trivy npm and npm audit passed. Native Semgrep stalled on Windows; independent review of both local rules found zero issues across 87 source files.
 - Menu photos: optional JPEG, PNG or WebP uploads, validated and resized on the server, with immutable photo references in published menus. Migration 0015 applied locally with approval and verified backup; existing records preserved. API upload and responsive rendering passed; browser file-picker automation timed out. Pre-push: 37 backend tests, 32 frontend tests, build, governance, Gitleaks, Trivy npm, npm audit, Python OSV and pip check passed. Native Semgrep stalled; independent local rule checks found zero issues across 89 source files.
+- Sign-in and registration share the Annapurna Mess thali artwork, alongside the form on desktop and behind it on phones. Responsive browser checks, build, final Gitleaks and Trivy scans passed; both local Semgrep rules independently reviewed across 90 files with zero issues.
 
 ## Key rules
 
