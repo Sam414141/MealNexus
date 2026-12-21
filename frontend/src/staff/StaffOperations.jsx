@@ -224,7 +224,7 @@ export function Handover() {
   const pickups = data.orders.filter(order => order.service_mode === 'takeaway')
   const tiffins = data.orders.filter(order => order.service_mode === 'tiffin')
   return <StaffShell staff={data.staff}><div className="staff-heading"><div><h1>Takeaway &amp; Tiffin Handover</h1>
-    <p>Confirm counter pickups and record assigned tiffin deliveries. Mode changes require customer consent.</p></div>
+    <p>Confirm counter pickups and record tiffin dispatch and delivery.</p></div>
     <button className="action-outline" disabled={!!busy} onClick={refresh}>Refresh</button></div>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="staff-error">{error}</p>}
     <section className="staff-panel"><h2>Takeaway Counter Pickups</h2>
@@ -237,7 +237,7 @@ export function Handover() {
       </li>)}</ul>}
     </section>
     <section className="staff-panel"><h2>Tiffin Delivery Handover</h2>
-      {!tiffins.length ? <p>No assigned tiffin deliveries today. Delivery eligibility policy is under review.</p> : <ul className="staff-orders">{tiffins.map(order => <li key={order.reference}>
+      {!tiffins.length ? <p>No committed tiffin deliveries today.</p> : <ul className="staff-orders">{tiffins.map(order => <li key={order.reference}>
         <OrderSummary order={order} /><div className="staff-order-action">
           {order.kitchen_status === 'ready' && !order.handover_status && <button className="action-primary" disabled={!!busy} onClick={() => perform(order, 'dispatch')}>Mark Dispatched</button>}
           {order.handover_status === 'dispatched' && <button className="action-primary" disabled={!!busy} onClick={() => perform(order, 'deliver')}>Mark Delivered</button>}

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
-import { addDays, formatDate, mealLabels, rupees } from './subscriptionUtils'
+import { addDays, formatDate, mealLabels, rupees, serviceModeLabels } from './subscriptionUtils'
 import { payWithRazorpay } from './razorpayCheckout'
 import CustomerSidebar from './CustomerSidebar'
 import './food.css'
@@ -51,7 +51,7 @@ export default function MealHistory() {
           <option value="90">Last 90 days</option><option value="all">All dates</option></select></label></section>
       <section><h2>Subscription lunch ledger</h2>{meals.length ? <div className="payment-table-wrap">
         <table className="payment-table"><thead><tr><th>Date &amp; reference</th><th>Meal status</th><th>Credit charge</th><th>Attendance / handover</th><th>Correction outcome</th></tr></thead>
-          <tbody>{meals.map(row => <tr key={row.id}><td>{formatDate(row.date)} · MN-{row.id}</td><td>{mealLabels[row.status]}</td>
+          <tbody>{meals.map(row => <tr key={row.id}><td>{formatDate(row.date)} · MN-{row.id}</td><td>{mealLabels[row.status]}<small>{serviceModeLabels[row.service_mode]}</small></td>
             <td>{row.credit_delta === -1 ? '−1 credit' : row.corrected ? '0 net' : '0'}</td>
             <td>{row.attendance_verified_at ? 'Verified' : row.handover_status?.replaceAll('_', ' ') || '—'}{row.pickup_code && <small>Pickup code: {row.pickup_code}</small>}</td>
             <td>{row.corrected ? '1 credit restored' : '—'}</td></tr>)}</tbody></table></div> : <p>No subscription records in this range.</p>}</section>

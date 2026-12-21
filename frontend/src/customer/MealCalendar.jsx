@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Info, Utensils } from 'lucide-
 import { Link, useNavigate } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
 import CustomerSidebar from './CustomerSidebar'
-import { addDays, formatDate, mealLabels } from './subscriptionUtils'
+import { addDays, formatDate, mealLabels, serviceModeLabels } from './subscriptionUtils'
 import './customer.css'
 import './subscriptions.css'
 import './calendar.css'
@@ -167,7 +167,7 @@ export default function MealCalendar() {
           <section className="calendar-detail">
             <h2>{chosen ? formatDate(chosen.date) : 'Select a meal date'}</h2>
             {chosen && <><span className={'meal-badge ' + chosen.status}>{mealLabels[chosen.status]}</span>
-              <dl><dt>Meal</dt><dd>Lunch</dd><dt>Service time</dt><dd>{timeLabel(chosen.service_at)}{chosen.service_end_at && ' – ' + timeLabel(chosen.service_end_at)}</dd>
+              <dl><dt>Meal</dt><dd>Lunch</dd><dt>Service preference</dt><dd>{serviceModeLabels[chosen.service_mode]}</dd><dt>Service time</dt><dd>{timeLabel(chosen.service_at)}{chosen.service_end_at && ' – ' + timeLabel(chosen.service_end_at)}</dd>
                 <dt>Skip cutoff</dt><dd>{timeLabel(chosen.cutoff_at)}</dd>
                 <dt>Credits used</dt><dd>{chosen.status === 'charged' ? '1' : '0'}</dd></dl>
               <Link className="action-outline" to={'/customer/calendar/' + plan.id + '/' + chosen.date}>Meal details</Link>

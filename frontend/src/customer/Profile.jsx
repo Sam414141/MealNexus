@@ -118,7 +118,7 @@ export default function Profile() {
           <label>Default Delivery Address (Single Address)<textarea name="delivery_address" defaultValue={customer.delivery_address || ''} maxLength={350} autoComplete="street-address" rows={2} /></label>
           <div className="profile-address-grid"><label>Locality<input name="delivery_locality" defaultValue={customer.delivery_locality || ''} maxLength={120} /></label>
             <label>PIN Code<input name="delivery_pincode" defaultValue={customer.delivery_pincode || ''} maxLength={6} pattern="[1-9][0-9]{5}" inputMode="numeric" autoComplete="postal-code" /></label></div>
-          <p>Delivery eligibility remains under review. Save all address fields together, or leave them empty.</p>
+          <p>Tiffin delivery is available in PIN codes approved by the mess. Changes to your profile apply to new delivery selections.</p>
           <label>Current Password to save profile<input name="current_password" required type="password" maxLength={128} autoComplete="current-password" /></label>
           {error && <p className="profile-error" role="alert">{error}</p>}
           {notice && <p role="status">{notice}</p>}

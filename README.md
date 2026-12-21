@@ -39,7 +39,9 @@ For scheduling, open Meal Calendar after payment. Lunch defaults to 13:00–15:0
 
 For regular food orders, admins add catalog items and publish a dated menu in Daily Menu Editor. Customers browse today's menu, order food and pay at the counter or via Razorpay Test Mode. Admins confirm counter receipts in Regular food orders. Meal History shows subscription and regular-order records.
 
-Admins create staff accounts from Users & Staff. Customers can show a two-minute attendance QR from their dashboard or meal details for today's charged dine-in booking. Staff open Verify Meal from the sidebar and scan with a camera or QR scanner; manual booking code and name/phone verification remains available. Camera scanning requires localhost or HTTPS and camera permission. Attendance records once without another credit deduction. Staff also advance kitchen orders and confirm takeaway pickups by code. Tiffin delivery eligibility is under review.
+Subscription checkout offers dine-in, takeaway and free demo tiffin delivery, each using one credit per lunch. Admins enable serviceable PIN codes in Delivery Settings. Customers save an eligible address in Profile and select their default mode at checkout or change individual meals in Meal Details through the cutoff. Confirmed defaults and saved delivery addresses are retained when a PIN code is disabled.
+
+Admins create staff accounts from Users & Staff. Customers can show a two-minute attendance QR from their dashboard or meal details for today's charged dine-in booking. Staff open Verify Meal and scan with a camera or QR scanner, or use manual verification. Camera scanning requires localhost or HTTPS and camera permission. Staff also advance kitchen orders, verify takeaway pickup codes, and record tiffin dispatch and delivery. Attendance and handover never deduct another credit.
 
 Admin Overview shows operational totals and low-stock alerts. Users & Staff manages customer/staff access, Plans & Subscriptions edits the plan catalog, Service Timings saves proposals, and Payments & Reports includes transactions, ingredient stock and CSV monthly reports.
 

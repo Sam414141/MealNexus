@@ -37,10 +37,9 @@
 - Password recovery accepts registered email addresses only and shows a completed request state with retry instead of a permanently disabled button. Nine related backend tests, 30 frontend route tests, build and responsive browser checks passed.
 - Meal timing policy (feature/meal-timings): effective-dated admin lunch schedules, two-hour cutoff and one-hour reminder. All 29 backend tests (including migration/concurrent PostgreSQL scheduling), 30 frontend route tests, build, audit and admin/customer preview passed. After approved, verified local backup and migration 0011, six open bookings updated and existing records preserved; nine targeted tests, admin timing endpoints and database health 200 passed.
 - Meal timings security checks: Gitleaks, private credential checks, Trivy npm scan, npm audit, Python OSV and pip check passed. Native Semgrep timed out; both independent rule checks found zero issues. Private ENV files and backup excluded.
-
 - QR attendance (feature/qr-attendance): customer QR generation, staff camera/scanner verification with manual fallback, and responsive staff sidebar. Migration 0012 applied locally with approval; API database health 200. All 62 automated tests, including isolated PostgreSQL concurrency tests, and desktop/tablet/phone browser checks passed. Physical camera scanning remains to be checked on a device.
-
 - Subscription payment rules: unpaid requests moved out of the subscription model, active-plan purchases blocked and concurrent confirmations serialized. With owner approval, backed up local PostgreSQL, removed two verified unpaid records and applied migration 0013; both paid subscriptions and existing bookings preserved. All 63 automated tests, build, npm audit and desktop/tablet/phone browser checks passed.
+- Service preferences: checkout defaults, cutoff-locked daily overrides, free demo tiffin and admin-managed delivery PIN codes. Migration 0014 applied with approval and a verified backup; existing subscriptions, bookings and credits preserved. All 67 automated tests, build, npm audit and responsive checkout/admin/daily preference workflows passed. Configure eligible PIN codes in Delivery Settings.
 
 ## Key rules
 
@@ -49,13 +48,13 @@
 - Lunch defaults to 13:00–15:00 IST; cancellation cutoff 11:00, reminder 10:00. Admin timing changes take effect on future dates with a fixed two-hour cutoff. Rolling seven-day bookings and planned skips stay within validity. Charge once after cutoff; eligible skips preserve credits without extending validity. Restore only a proven erroneous debit. Attendance never charges again.
 - Worker starts prospectively and settles existing due bookings on restart. Unrecorded past meals receive no automatic debit.
 - Customer sees own data. Admin provisioning is separate. Administrators can deactivate customers/staff and revoke sessions; admin accounts are protected. Plan edits apply to new purchases only.
-- Regular food orders use published prices and immutable receipt lines, with independent payment confirmation. Subscription service preferences, delivery and order timing policies remain provisional.
-- Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. QR passes are hashed, session-bound and expire within two minutes; QR and manual verification share the same attendance record. Kitchen progress and handover are separate from attendance and billing. Tiffin assignment/eligibility remains under review; delivery problems preserve the recorded debit.
+- Regular food orders use published prices and immutable receipt lines, with independent payment confirmation. Subscription customers choose dine-in, takeaway or free demo tiffin delivery at checkout and may change individual meals through the cutoff. All modes use one credit. Admins enable eligible delivery PIN codes; checkout and daily changes use the saved profile address. Confirmed defaults and saved deliveries retain their address snapshots when a PIN code is disabled.
+- Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. QR passes are hashed, session-bound and expire within two minutes; QR and manual verification share the same attendance record. Staff verify takeaway by pickup code and record tiffin dispatch, delivery or problems. Delivery problems preserve the recorded debit.
 
 - Stock edits record quantities, thresholds, reasons and administrators; automatic ingredient deductions await recipe rules. Report revenue counts confirmed receipts only. Admins schedule future lunch timings with a preserved schedule history.
 
-- Customer recovery uses expiring hashed, single-use email tokens. Password changes revoke sessions. Alerts derive from confirmed transactions/ledger and the scheduler. Address format validation does not determine delivery eligibility.
+- Customer recovery uses expiring hashed, single-use email tokens. Password changes revoke sessions. Alerts derive from confirmed transactions/ledger and the scheduler.
 
 ## Next
 
-Before deployment: confirm test emails arrived, complete user sign-off, production infrastructure, HTTPS and verified backups. Finalize service preferences, delivery eligibility, cancellation/refunds and recipe stock policies. Live payments/webhooks remain pending.
+Before deployment: confirm test emails arrived, complete user sign-off, production infrastructure, HTTPS and verified backups. Finalize cancellation/refunds and recipe stock policies. Live payments/webhooks remain pending.

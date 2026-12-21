@@ -3,7 +3,8 @@ import { ArrowLeft, AlertTriangle } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, authError, redirectForbidden } from '../api/client'
 import useMealPlans from './useMealPlans'
-import { addDays, conflictingSubscription, formatDate, rupees } from './subscriptionUtils'
+import { addDays, conflictingSubscription, formatDate, rupees, serviceModeLabels } from './subscriptionUtils'
+import ServicePreference from './ServicePreference'
 import { payWithRazorpay } from './razorpayCheckout'
 import './subscriptions.css'
 
@@ -13,17 +14,19 @@ function CheckoutForm({ data, planKey, plan }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [method, setMethod] = useState(data.razorpay_available ? 'razorpay' : 'counter')
+  const [serviceMode, setServiceMode] = useState('dine_in')
+  const serviceUnavailable = serviceMode === 'tiffin' && !data.delivery?.eligible
   const end = addDays(start, plan.days - 1)
   const conflict = end && conflictingSubscription(data.subscriptions, start, end)
 
   async function submit(event) {
     event.preventDefault()
-    if (busy || conflict || !end || start < data.today) return
+    if (busy || conflict || !end || start < data.today || serviceUnavailable) return
     setBusy(true)
     setError('')
     try {
       const { data: subscription } = await api.post('/customer/subscriptions', {
-        plan: planKey, starts_on: start, payment_method: method, expected_version: plan.version,
+        plan: planKey, starts_on: start, payment_method: method, expected_version: plan.version, service_mode: serviceMode,
       }, { timeout: 30000 })
       if (method === 'counter') {
         navigate('/customer/plans', { replace: true, state: { notice: 'Counter payment request submitted.' } })
@@ -33,7 +36,7 @@ function CheckoutForm({ data, planKey, plan }) {
         const verified = subscription.checkout ? await payWithRazorpay(subscription) : subscription
         navigate('/customer/plans', { replace: true, state: { notice: verified?.confirmed_at
           ? 'Test payment confirmed.' : verified?.status === 'payment_review'
-          ? 'Payment captured. Contact the mess administrator to review the subscription conflict.'
+          ? 'Payment captured. Contact the mess administrator to review the payment request.'
           : 'Checkout closed. Resume payment from your payment requests.' } })
       } catch {
         navigate('/customer/plans', { replace: true, state: { notice: 'Payment could not be verified. Check its status in your payment requests before retrying.' } })
@@ -64,12 +67,9 @@ function CheckoutForm({ data, planKey, plan }) {
           </div>}
         </section>
         <section className="checkout-card">
-          <div className="checkout-section-heading"><h2>2. Default Service Preference</h2><span className="payment-status pending_payment">Policy under review</span></div>
-          <fieldset className="checkout-options" disabled>
-            <legend className="visually-hidden">Service preference</legend>
-            {['Dine-in', 'Takeaway', 'Tiffin Delivery'].map(item => <label key={item}><input type="radio" name="service" />{item}</label>)}
-          </fieldset>
-          <p>Service preference will be available after its rules are finalized.</p>
+          <div className="checkout-section-heading"><h2>2. Default Service Preference</h2></div>
+          <ServicePreference value={serviceMode} onChange={setServiceMode} delivery={data.delivery} disabled={busy} />
+          <p>Each lunch uses one credit. Change the preference for an individual meal before its two-hour cutoff.</p>
         </section>
         <section className="checkout-card">
           <h2>3. Payment Method</h2>
@@ -96,9 +96,11 @@ function CheckoutForm({ data, planKey, plan }) {
           <div><dt>Meal Credits</dt><dd>{plan.credits} lunches</dd></div>
           <div><dt>Validity</dt><dd>{plan.days} calendar days</dd></div>
           <div><dt>Calculated Expiry</dt><dd>{end ? formatDate(end) : '—'}</dd></div>
+          <div><dt>Default service</dt><dd>{serviceModeLabels[serviceMode]}</dd></div>
+          {serviceMode === 'tiffin' && <div><dt>Demo delivery</dt><dd>Free</dd></div>}
         </dl>
         <div className="checkout-total"><b>Total Payable</b><strong>{rupees(plan.price_rupees)}</strong></div>
-        <button className="action-primary" disabled={busy || !!conflict || !end || start < data.today}>
+        <button className="action-primary" disabled={busy || !!conflict || !end || start < data.today || serviceUnavailable}>
           {busy ? 'Processing…' : method === 'razorpay' ? 'Pay with Razorpay (Test)' : 'Confirm counter payment request'}
         </button>
         {error && <p className="checkout-error">{error}</p>}

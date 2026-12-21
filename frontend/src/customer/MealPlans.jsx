@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { CalendarCheck, CalendarClock, Check, Clock3, Info, Monitor } from 'lucide-react'
 import CustomerSidebar from './CustomerSidebar'
 import useMealPlans from './useMealPlans'
-import { formatDate, rupees, statusLabels } from './subscriptionUtils'
+import { formatDate, rupees, serviceModeLabels, statusLabels } from './subscriptionUtils'
 import { api, authError, redirectForbidden } from '../api/client'
 import { payWithRazorpay } from './razorpayCheckout'
 import './subscriptions.css'
@@ -29,7 +29,7 @@ export default function MealPlans() {
       const { data: result } = await api.post('/customer/subscriptions/' + item.id + '/resume-payment', {}, { timeout: 60000 })
       const verified = result.checkout ? await payWithRazorpay(result) : result
       if (verified?.confirmed_at) setNotice('Test payment confirmed.')
-      else if (verified?.status === 'payment_review') setPaymentError('Payment captured. Contact the mess administrator to review the subscription conflict.')
+      else if (verified?.status === 'payment_review') setPaymentError('Payment captured. Contact the mess administrator to review the payment request.')
       else if (result.checkout) setNotice('Checkout closed. You can resume payment later.')
       else setNotice('Payment window has closed. Any captured payment will be reconciled when you check again.')
     } catch (err) {
@@ -105,7 +105,7 @@ export default function MealPlans() {
           {data.subscriptions.length === 0 ? <p>No subscriptions yet.</p> :
             <ul className="subscription-list">
               {data.subscriptions.map(item => <li key={item.id}>
-                <div><b>{item.plan_name}</b><p>{formatDate(item.starts_on)} – {formatDate(item.ends_on)} · {rupees(item.price_rupees)} · {item.payment_method === 'razorpay' ? 'Razorpay (Test)' : 'Counter'}</p></div>
+                <div><b>{item.plan_name}</b><p>{formatDate(item.starts_on)} – {formatDate(item.ends_on)} · {rupees(item.price_rupees)} · {serviceModeLabels[item.default_service_mode]} · {item.payment_method === 'razorpay' ? 'Razorpay (Test)' : 'Counter'}</p></div>
                 <div>
                   <span className={'payment-status ' + item.status}>{statusLabels[item.status]}</span>
                 </div>
@@ -116,7 +116,7 @@ export default function MealPlans() {
           <h2>Payment requests</h2>
           <p>A subscription is created after payment is confirmed.</p>
           <ul className="subscription-list">{data.payment_requests.map(item => <li key={item.id}>
-            <div><b>{item.plan_name}</b><p>{formatDate(item.starts_on)} – {formatDate(item.ends_on)} · {rupees(item.price_rupees)} · {item.payment_method === 'razorpay' ? 'Razorpay (Test)' : 'Counter'}</p></div>
+            <div><b>{item.plan_name}</b><p>{formatDate(item.starts_on)} – {formatDate(item.ends_on)} · {rupees(item.price_rupees)} · {serviceModeLabels[item.default_service_mode]} · {item.payment_method === 'razorpay' ? 'Razorpay (Test)' : 'Counter'}</p></div>
             <div><span className={'payment-status ' + item.status}>{statusLabels[item.status]}</span>
               {item.payment_method === 'razorpay' && item.status !== 'payment_review' &&
                 <button type="button" disabled={busy} onClick={() => resumePayment(item)}>

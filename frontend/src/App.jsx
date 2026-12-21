@@ -20,6 +20,7 @@ import { KitchenQueue, AttendanceVerification, Handover } from './staff/StaffOpe
 import StaffAccounts from './admin/StaffAccounts'
 import PlansAdmin from './admin/PlansAdmin'
 import TimingsAdmin from './admin/TimingsAdmin'
+import DeliveryAdmin from './admin/DeliveryAdmin'
 import InventoryAdmin from './admin/InventoryAdmin'
 import ReportsAdmin from './admin/ReportsAdmin'
 
@@ -50,6 +51,7 @@ export default function App() {
     <Route path="/admin/staff" element={<StaffAccounts />} />
     <Route path="/admin/plans" element={<PlansAdmin />} />
     <Route path="/admin/timings" element={<TimingsAdmin />} />
+    <Route path="/admin/delivery" element={<DeliveryAdmin />} />
     <Route path="/admin/inventory" element={<InventoryAdmin />} />
     <Route path="/admin/reports" element={<ReportsAdmin />} />
     <Route path="/staff/kitchen" element={<KitchenQueue />} />

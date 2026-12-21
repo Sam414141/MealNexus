@@ -38,7 +38,7 @@ def client(role):
 def test_admin_access_and_account_status(db_engine):
     admin_id, customer_id, staff_id = admin_fixture(db_engine)
     with client("admin") as admin, client("customer") as customer, client("staff") as staff:
-        for path in ("overview", "users", "plans", "timings", "inventory", "reports", "transactions"):
+        for path in ("overview", "users", "plans", "timings", "inventory", "reports", "transactions", "delivery-pincodes"):
             assert admin.get("/api/admin/" + path).status_code == 200
             assert customer.get("/api/admin/" + path).status_code == 403
             assert staff.get("/api/admin/" + path).status_code == 403

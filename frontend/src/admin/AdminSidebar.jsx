@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CalendarDays, Clock, CreditCard, LayoutDashboard, ShoppingBag, Users, Utensils, WalletCards } from 'lucide-react'
+import { CalendarDays, Clock, CreditCard, LayoutDashboard, ShoppingBag, Truck, Users, Utensils, WalletCards } from 'lucide-react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api, authError } from '../api/client'
 import brand from '../customer/icons/brand.svg'
@@ -14,6 +14,7 @@ const links = [
   ['/admin/menu', 'Daily Menu Editor', Utensils],
   ['/admin/scheduling', 'Scheduling & Credits', CalendarDays],
   ['/admin/timings', 'Service Timings', Clock],
+  ['/admin/delivery', 'Delivery Settings', Truck],
   ['/admin/payments', 'Payments & Reports', CreditCard],
   ['/admin/orders', 'Regular food orders', ShoppingBag],
 ]

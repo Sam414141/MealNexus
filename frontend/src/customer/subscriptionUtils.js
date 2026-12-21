@@ -29,6 +29,8 @@ export const mealLabels = {
   awaiting_charge: 'Cutoff passed',
 }
 
+export const serviceModeLabels = { dine_in: 'Dine-in', takeaway: 'Takeaway', tiffin: 'Tiffin Delivery' }
+
 export function conflictingSubscription(subscriptions, start, end) {
   return subscriptions.find(item =>
     item.status !== 'expired' &&

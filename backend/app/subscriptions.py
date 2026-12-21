@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .accounts import Customer, allow_write, current_account, database_session
 from .database import Base
+from .delivery import ServiceMode, delivery_profile, pincode_enabled, select_delivery
 from . import razorpay_gateway as gateway
 
 
@@ -44,6 +45,9 @@ class Subscription(Base):
     __table_args__ = (
         UniqueConstraint("razorpay_order_id", name="uq_subscriptions_razorpay_order"),
         UniqueConstraint("razorpay_payment_id", name="uq_subscriptions_razorpay_payment"),
+        CheckConstraint("default_service_mode IN ('dine_in', 'takeaway', 'tiffin')", name="ck_subscriptions_service_mode"),
+        CheckConstraint("(default_service_mode = 'tiffin' AND default_delivery_address IS NOT NULL AND default_delivery_pincode IS NOT NULL) OR "
+                        "(default_service_mode <> 'tiffin' AND default_delivery_address IS NULL AND default_delivery_pincode IS NULL)", name="ck_subscriptions_delivery"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
@@ -57,6 +61,9 @@ class Subscription(Base):
     payment_method: Mapped[str] = mapped_column(String(16), default="counter", server_default="counter")
     razorpay_order_id: Mapped[str | None] = mapped_column(String(96))
     razorpay_payment_id: Mapped[str | None] = mapped_column(String(96))
+    default_service_mode: Mapped[str] = mapped_column(String(16), default="dine_in", server_default="dine_in")
+    default_delivery_address: Mapped[str | None] = mapped_column(String(500))
+    default_delivery_pincode: Mapped[str | None] = mapped_column(String(6))
 
 
 class SubscriptionPaymentRequest(Base):
@@ -65,6 +72,9 @@ class SubscriptionPaymentRequest(Base):
         UniqueConstraint("razorpay_order_id", name="uq_subscription_request_order"),
         UniqueConstraint("razorpay_payment_id", name="uq_subscription_request_payment"),
         UniqueConstraint("subscription_id", name="uq_subscription_request_subscription"),
+        CheckConstraint("default_service_mode IN ('dine_in', 'takeaway', 'tiffin')", name="ck_subscription_requests_service_mode"),
+        CheckConstraint("(default_service_mode = 'tiffin' AND default_delivery_address IS NOT NULL AND default_delivery_pincode IS NOT NULL) OR "
+                        "(default_service_mode <> 'tiffin' AND default_delivery_address IS NULL AND default_delivery_pincode IS NULL)", name="ck_subscription_requests_delivery"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
@@ -78,6 +88,9 @@ class SubscriptionPaymentRequest(Base):
     razorpay_payment_id: Mapped[str | None] = mapped_column(String(96))
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     subscription_id: Mapped[int | None] = mapped_column(ForeignKey("subscriptions.id"))
+    default_service_mode: Mapped[str] = mapped_column(String(16), default="dine_in", server_default="dine_in")
+    default_delivery_address: Mapped[str | None] = mapped_column(String(500))
+    default_delivery_pincode: Mapped[str | None] = mapped_column(String(6))
 
 
 class Checkout(BaseModel):
@@ -86,6 +99,7 @@ class Checkout(BaseModel):
     expected_version: int | None = Field(default=None, ge=1)
     starts_on: date
     payment_method: Literal["counter", "razorpay"] = "counter"
+    service_mode: ServiceMode = "dine_in"
 
 
 class VerifyPayment(BaseModel):
@@ -108,7 +122,8 @@ def describe(row, today):
         status = "active"
     return {"id": row.id, "plan_name": row.plan_name, "price_rupees": row.price_rupees,
             "credits": row.credits, "starts_on": row.starts_on, "ends_on": row.ends_on,
-            "status": status, "confirmed_at": row.confirmed_at, "payment_method": row.payment_method}
+            "status": status, "confirmed_at": row.confirmed_at, "payment_method": row.payment_method,
+            "default_service_mode": row.default_service_mode, "default_delivery_address": row.default_delivery_address}
 
 
 def describe_request(row, today, db):
@@ -118,7 +133,8 @@ def describe_request(row, today, db):
     return {"id": row.id, "payment_request_id": row.id, "plan_name": row.plan_name,
             "price_rupees": row.price_rupees, "credits": row.credits, "starts_on": row.starts_on,
             "ends_on": row.ends_on, "status": status, "confirmed_at": None,
-            "paid_at": row.paid_at, "payment_method": row.payment_method}
+            "paid_at": row.paid_at, "payment_method": row.payment_method,
+            "default_service_mode": row.default_service_mode, "default_delivery_address": row.default_delivery_address}
 
 
 def lock_customer(db, customer_id):
@@ -134,6 +150,15 @@ def purchase_conflict(db, customer_id, starts_on, ends_on, today):
         Subscription.starts_on <= ends_on, Subscription.ends_on >= starts_on).limit(1))
     if overlap is not None:
         return "Those dates overlap a confirmed subscription."
+    return None
+
+
+def payment_request_conflict(db, row, today, *, lock=False):
+    conflict = purchase_conflict(db, row.customer_id, row.starts_on, row.ends_on, today)
+    if conflict:
+        return conflict
+    if row.default_service_mode == "tiffin" and not pincode_enabled(db, row.default_delivery_pincode, lock=lock):
+        return "The delivery PIN code is no longer eligible. Choose a new service preference before payment."
     return None
 
 
@@ -163,6 +188,7 @@ def plans(account: Customer = Depends(customer_account), db: Session = Depends(d
         "plans": {row.key: dict(plan_terms(row), version=row.version) for row in db.scalars(
             select(MealPlan).where(MealPlan.active.is_(True)).order_by(MealPlan.credits, MealPlan.key))},
         "razorpay_available": gateway.available(),
+        "delivery": delivery_profile(db, account),
         "subscriptions": [describe(row, today) for row in rows],
         "payment_requests": [describe_request(row, today, db) for row in requests],
     }
@@ -185,16 +211,21 @@ def checkout(data: Checkout, account: Customer = Depends(customer_account), db: 
     conflict = purchase_conflict(db, account.id, data.starts_on, end, today)
     if conflict:
         raise HTTPException(409, conflict)
+    db.refresh(account)
+    address, pincode = select_delivery(db, account, data.service_mode)
     request = SubscriptionPaymentRequest
     row = db.scalar(select(request).where(
         request.customer_id == account.id, request.subscription_id.is_(None), request.paid_at.is_(None),
         request.plan_name == plan["name"], request.price_rupees == plan["price_rupees"], request.credits == plan["credits"],
-        request.starts_on == data.starts_on, request.ends_on == end, request.payment_method == data.payment_method)
+        request.starts_on == data.starts_on, request.ends_on == end, request.payment_method == data.payment_method,
+        request.default_service_mode == data.service_mode, request.default_delivery_address == address,
+        request.default_delivery_pincode == pincode)
         .order_by(request.id.desc()).limit(1))
     existing = row is not None
     if not existing:
         row = request(customer_id=account.id, plan_name=plan["name"], price_rupees=plan["price_rupees"],
-                      credits=plan["credits"], starts_on=data.starts_on, ends_on=end, payment_method=data.payment_method)
+                      credits=plan["credits"], starts_on=data.starts_on, ends_on=end, payment_method=data.payment_method,
+                      default_service_mode=data.service_mode, default_delivery_address=address, default_delivery_pincode=pincode)
         if data.payment_method == "razorpay":
             row.razorpay_order_id = gateway.create_order(row.price_rupees * 100)
         db.add(row)
@@ -230,7 +261,9 @@ def record_payment(row, db, *, payment_id=None, confirmed_by=None, conflict=None
         subscription = Subscription(customer_id=row.customer_id, plan_name=row.plan_name,
             price_rupees=row.price_rupees, credits=row.credits, starts_on=row.starts_on, ends_on=row.ends_on,
             payment_method=row.payment_method, razorpay_order_id=row.razorpay_order_id,
-            razorpay_payment_id=payment_id, confirmed_at=row.paid_at, confirmed_by=confirmed_by)
+            razorpay_payment_id=payment_id, confirmed_at=row.paid_at, confirmed_by=confirmed_by,
+            default_service_mode=row.default_service_mode, default_delivery_address=row.default_delivery_address,
+            default_delivery_pincode=row.default_delivery_pincode)
         db.add(subscription)
         db.flush()
         row.subscription_id = subscription.id
@@ -250,7 +283,7 @@ def verify_payment(subscription_id: int, data: VerifyPayment,
         if row.razorpay_payment_id != data.razorpay_payment_id:
             raise HTTPException(409, "Subscription payment already confirmed.")
     else:
-        conflict = purchase_conflict(db, account.id, row.starts_on, row.ends_on, local_today())
+        conflict = payment_request_conflict(db, row, local_today(), lock=True)
         payment_id = gateway.captured_payment(row.razorpay_order_id, data.razorpay_payment_id,
                                               row.price_rupees * 100, allow_capture=not conflict)
         record_payment(row, db, payment_id=payment_id, conflict=conflict)
@@ -261,7 +294,7 @@ def verify_payment(subscription_id: int, data: VerifyPayment,
 def resume_payment(subscription_id: int, account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
     row = owned_online_request(subscription_id, account, db)
     today = local_today()
-    conflict = purchase_conflict(db, account.id, row.starts_on, row.ends_on, today)
+    conflict = payment_request_conflict(db, row, today, lock=True) if row.paid_at is None else None
     if row.paid_at is None:
         payment_id = gateway.reconcile_order(row.razorpay_order_id, row.price_rupees * 100, allow_capture=not conflict)
         if payment_id:
@@ -308,7 +341,7 @@ def confirm(subscription_id: int, account: Customer = Depends(admin_account), db
     if row.paid_at is None:
         if row.starts_on < today:
             raise HTTPException(409, "Start date has passed. A new checkout is required.")
-        conflict = purchase_conflict(db, owner, row.starts_on, row.ends_on, today)
+        conflict = payment_request_conflict(db, row, today, lock=True)
         if conflict:
             raise HTTPException(409, conflict)
         record_payment(row, db, confirmed_by=account.id)

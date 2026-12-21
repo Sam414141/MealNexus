@@ -83,7 +83,7 @@ def captured_payment(order_id, payment_id, amount, *, allow_capture=True):
     check_payment(payment, order_id, payment_id, amount)
     if payment.get("status") == "authorized":
         if not allow_capture:
-            raise HTTPException(409, "A subscription conflict prevents capturing this payment.")
+            raise HTTPException(409, "Current subscription or delivery rules prevent capturing this payment.")
         try:
             payment = request(f"payments/{payment_id}/capture", {"amount": amount, "currency": "INR"})
         except HTTPException:

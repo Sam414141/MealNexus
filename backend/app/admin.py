@@ -11,14 +11,42 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .accounts import Customer, CustomerSession, allow_write, database_session, normalize_mobile
 from .database import Base
+from .delivery import DeliveryPincode, DeliveryPincodeInput
 from .food import RegularOrder
 from .meals import CreditEntry, IST, MealBooking, aware, correction_allowed, now_ist
 from .staff import KitchenTask, MealAttendance
 from .subscriptions import (MealPlan, Subscription, SubscriptionPaymentRequest, admin_account,
-                            describe, local_today, plan_terms, purchase_conflict)
+                            describe, local_today, plan_terms, payment_request_conflict)
 from .timings import CUTOFF_HOURS, MealTiming, TimingProposal, lock_timings, service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api/admin")
+
+
+def delivery_pincode_details(db, account):
+    rows = db.scalars(select(DeliveryPincode).order_by(DeliveryPincode.pincode))
+    return {"admin": admin_profile(account), "pincodes": [{"pincode": row.pincode, "enabled": row.enabled,
+            "updated_at": aware(row.updated_at)} for row in rows]}
+
+
+@router.get("/delivery-pincodes")
+def delivery_pincodes(account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
+    return delivery_pincode_details(db, account)
+
+
+@router.post("/delivery-pincodes", dependencies=[Depends(allow_write)])
+def save_delivery_pincode(data: DeliveryPincodeInput, account: Customer = Depends(admin_account),
+                          db: Session = Depends(database_session)):
+    row = db.get(DeliveryPincode, data.pincode, with_for_update=True)
+    if not row:
+        row = DeliveryPincode(pincode=data.pincode)
+        db.add(row)
+    row.enabled, row.updated_by, row.updated_at = data.enabled, account.id, datetime.now(timezone.utc)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "PIN code was updated concurrently. Refresh and try again.") from None
+    return delivery_pincode_details(db, account)
 
 
 class InventoryItem(Base):
@@ -420,7 +448,7 @@ def transactions(month: date | None = None, account: Customer = Depends(admin_ac
                        "description": row.plan_name, "amount": row.price_rupees, "payment_method": row.payment_method,
                        "service_date": row.starts_on, "confirmed_at": aware(row.paid_at) if row.paid_at else None,
                        "status": status, "can_confirm": status == "pending" and row.payment_method == "counter" and
-                       not purchase_conflict(db, row.customer_id, row.starts_on, row.ends_on, today)})
+                       not payment_request_conflict(db, row, today)})
     result.sort(key=lambda row: (row["confirmed_at"].astimezone(IST).date() if row["confirmed_at"] else
                                  row["service_date"], row["kind"], row["id"]), reverse=True)
     return {"admin": admin_profile(account), "month": start, "transactions": result}

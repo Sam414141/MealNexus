@@ -4,7 +4,7 @@ import { api, authError, redirectForbidden } from '../api/client'
 import CustomerSidebar from './CustomerSidebar'
 import AttendanceQr from './AttendanceQr'
 import { NoticeList } from './Notifications'
-import { formatDate, rupees, statusLabels } from './subscriptionUtils'
+import { formatDate, mealLabels, rupees, serviceModeLabels, statusLabels } from './subscriptionUtils'
 import credits from './icons/credits.svg'
 import duration from './icons/duration.svg'
 import dates from './icons/dates.svg'
@@ -24,6 +24,7 @@ export default function Dashboard() {
   const [today, setToday] = useState('')
   const [nextMeal, setNextMeal] = useState(null)
   const [attendanceMeal, setAttendanceMeal] = useState(null)
+  const [todayMeal, setTodayMeal] = useState(null)
   const [activity, setActivity] = useState([])
   const [notifications, setNotifications] = useState([])
   const [unread, setUnread] = useState(0)
@@ -40,6 +41,7 @@ export default function Dashboard() {
         setToday(data.today)
         setNextMeal(data.next_meal)
         setAttendanceMeal(data.attendance_meal)
+        setTodayMeal(data.today_meal)
         setActivity(data.meal_activity || [])
         setNotifications(data.notifications || [])
         setUnread(data.unread_notifications || 0)
@@ -112,9 +114,15 @@ export default function Dashboard() {
           <button onClick={signOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
           {error && <p role="alert">{error}</p>}</section>
       </div>
-      {plan && <section><h2>Today's meal attendance</h2>
-        {attendanceMeal ? <AttendanceQr key={attendanceMeal.booking_reference} meal={attendanceMeal} /> :
-          <p>Your attendance QR becomes available once today's eligible dine-in meal credit is charged. Refresh the dashboard after the cutoff.</p>}
+      {plan && todayMeal && <section><h2>Today's meal</h2>
+        <p>{serviceModeLabels[todayMeal.service_mode]} · {mealLabels[todayMeal.status]}</p>
+        {attendanceMeal ? <AttendanceQr key={attendanceMeal.booking_reference} meal={attendanceMeal} /> : <>
+          {todayMeal.service_mode === 'dine_in' && todayMeal.can_change_service && <p>Attendance QR becomes available after the meal credit is charged.</p>}
+          {todayMeal.pickup_code && <p>Pickup code: <b>{todayMeal.pickup_code}</b></p>}
+          {todayMeal.handover_status && <p>Handover: {todayMeal.handover_status.replaceAll('_', ' ')}</p>}
+          {todayMeal.delivery_address && <p>Delivery address: {todayMeal.delivery_address}</p>}
+        </>}
+        <p><Link to={'/customer/calendar/' + plan.id + '/' + todayMeal.date}>View meal details</Link></p>
       </section>}
       <section id="activity"><h2>Recent Activity &amp; Notifications</h2>
         {notifications.length ? <NoticeList items={notifications} /> : activity.length ? <ul className="subscription-list">{activity.map(day => <li key={day.date}>

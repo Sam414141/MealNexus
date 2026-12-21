@@ -194,18 +194,21 @@ def dashboard(customer: Customer = Depends(current_account), db: Session = Depen
     subscriptions = []
     next_meal = None
     attendance_meal = None
+    today_meal = None
     activity = []
     now = now_ist()
     for row in rows:
         item = describe(row, today)
         if item["status"] in ("active", "scheduled"):
-            balance, upcoming_meal, recent, attendance = dashboard_meals(db, row, now)
+            balance, upcoming_meal, recent, current_meal = dashboard_meals(db, row, now)
             item["remaining_credits"] = balance
             if next_meal is None and upcoming_meal:
                 next_meal = upcoming_meal
             if item["status"] == "active":
                 activity = recent
-                attendance_meal = attendance
+                today_meal = current_meal
+                if current_meal and current_meal["status"] == "charged" and current_meal["service_mode"] == "dine_in":
+                    attendance_meal = current_meal
         subscriptions.append(item)
     from .notifications import feed
     notices = feed(db, customer.id, limit=5)
@@ -217,6 +220,7 @@ def dashboard(customer: Customer = Depends(current_account), db: Session = Depen
         "today": today,
         "next_meal": next_meal,
         "attendance_meal": attendance_meal,
+        "today_meal": today_meal,
         "meal_activity": activity,
         "notifications": notices["notifications"],
         "unread_notifications": notices["unread"],
