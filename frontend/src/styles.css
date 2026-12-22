@@ -20,10 +20,10 @@ input:not([type]), input:is([type='text'], [type='email'], [type='password'], [t
 button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; }
 header, nav, .brand { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 header { justify-content: space-between; padding: 1.2rem 6vw; border-bottom: 1px solid var(--border); }
-a { color: var(--green); text-underline-offset: .3em; }
+a { color: var(--green); text-decoration: none; }
+p a { font-weight: 500; }
 .brand { gap: .45rem; font-size: 1.4rem; font-weight: 700; text-decoration: none; }
 nav a { padding: .4rem 0; text-decoration: none; }
-nav a[aria-current="page"], nav a:hover { text-decoration: underline; }
 a:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
 main { margin: clamp(3rem, 9vw, 8rem) 6vw; }
 h1 { font-size: clamp(2.2rem, 6vw, 4.5rem); letter-spacing: -.045em; margin: 0; }

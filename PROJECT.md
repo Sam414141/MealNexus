@@ -48,6 +48,8 @@
 
 - Cursor: slender silver four-tine fork. Frontend tests (32), build, Gitleaks, Trivy npm and npm audit passed; Semgrep produced no report, independent rule search found zero matches.
 
+- Removed link and navigation underlines, preserving keyboard focus indicators. Frontend tests (32), build, Gitleaks, Trivy npm and npm audit passed; Semgrep returned no report and independent local rule search found zero matches.
+
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.
