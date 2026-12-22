@@ -50,6 +50,9 @@
 
 - Removed link and navigation underlines, preserving keyboard focus indicators. Frontend tests (32), build, Gitleaks, Trivy npm and npm audit passed; Semgrep returned no report and independent local rule search found zero matches.
 
+- Code style: ESLint checks JavaScript, JSX, React hooks and whitespace. Ruff checks Python source, migrations, scripts and tests. CI runs both before tests; local lint, 32 frontend tests, 28 backend tests (9 PostgreSQL tests reserved for CI), build, Gitleaks, Trivy npm, npm audit and pip check passed. Semgrep returned no report; independent rule review found zero issues. ESLint 9 matches local Node 20.18; upstream support has ended.
+- Dependency review: Pillow 13.0.0 has moderate advisory GHSA-rr9w-vmjp-9cg9 for ImageMath, which the application does not use. No fixed release is available; track the advisory.
+
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.

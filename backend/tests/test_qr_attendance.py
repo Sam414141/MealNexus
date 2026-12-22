@@ -12,7 +12,6 @@ from app.meals import CreditEntry, make_booking, service_times
 from app.staff import AttendancePass, MealAttendance
 from app.subscriptions import Subscription, local_today
 from test_admin_controls import admin_fixture, client
-from test_customer_accounts import db_engine
 
 
 def test_qr_attendance_workflow(db_engine, monkeypatch):

@@ -17,7 +17,8 @@ from .meals import CreditEntry, IST, MealBooking, aware, correction_allowed, now
 from .staff import KitchenTask, MealAttendance
 from .subscriptions import (MealPlan, Subscription, SubscriptionPaymentRequest, admin_account,
                             describe, local_today, plan_terms, payment_request_conflict)
-from .timings import CUTOFF_HOURS, MealTiming, TimingProposal, lock_timings, service_window, timing_for, timing_versions
+from .timings import CUTOFF_HOURS, MealTiming, lock_timings, service_window, timing_for, timing_versions
+from .timings import TimingProposal as TimingProposal
 
 router = APIRouter(prefix="/api/admin")
 

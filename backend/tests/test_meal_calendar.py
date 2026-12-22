@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
@@ -8,7 +8,6 @@ from app import accounts, meals
 from app.accounts import Customer
 from app.main import app
 from app.subscriptions import Subscription, local_today
-from test_customer_accounts import db_engine
 
 
 def test_calendar_skips_ledger_and_authorization(db_engine, monkeypatch):

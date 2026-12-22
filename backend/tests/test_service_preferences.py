@@ -10,7 +10,6 @@ from app.meals import CreditEntry, MealBooking, MealServiceOverride
 from app.subscriptions import Subscription, local_today
 from app.timings import IST
 from test_admin_controls import admin_fixture, client
-from test_customer_accounts import db_engine
 
 
 def test_service_preference_workflow(db_engine, monkeypatch):
