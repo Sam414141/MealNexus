@@ -52,7 +52,7 @@ On the existing local preview, the ignored frontend override points to API port 
 
 ## Checks
 
-Run npm test and npm run build in frontend. In backend run the virtual environment's python -m pytest -q, pip check and alembic upgrade head --sql. From root run python scripts/check_governance.py.
+Run npm run lint, npm test and npm run build in frontend. From root run .\backend\.venv\Scripts\python.exe -m ruff check backend scripts and python scripts/check_governance.py. In backend run the virtual environment's python -m pytest -q, pip check and alembic upgrade head --sql.
 
 The CI workflow runs frontend checks and backend tests on a disposable PostgreSQL service. To run the PostgreSQL tests locally, set MEALNEXUS_TEST_DATABASE_URL to the local development/test PostgreSQL connection string within your private terminal environment; tests create and remove uniquely named schemas. Run from backend.
 

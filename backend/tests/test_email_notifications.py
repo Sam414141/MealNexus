@@ -15,7 +15,6 @@ from app.email_notifications import EmailVerification, NotificationEmail
 from app.main import app
 from app.mail_transport import send as send_via_smtp
 from app.notifications import Notification
-from test_customer_accounts import db_engine
 from test_final_integration import HEADERS, PASSWORD, register
 
 

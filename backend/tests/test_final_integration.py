@@ -6,10 +6,9 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app import accounts, admin, email_notifications, food, meals, notifications, self_service, staff, subscriptions
-from app.accounts import COOKIE, Customer, CustomerSession, token_digest
+from app.accounts import COOKIE, Customer, token_digest
 from app.main import app
 from app.self_service import PasswordReset
-from test_customer_accounts import db_engine
 
 HEADERS = {"X-MealNexus-Client": "web"}
 PASSWORD = "synthetic-test-password"

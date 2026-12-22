@@ -12,7 +12,6 @@ from app.main import app
 from app.meals import CreditEntry, make_booking, now_ist
 from app.staff import MealAttendance
 from app.subscriptions import Subscription, SubscriptionPaymentRequest, local_today
-from test_customer_accounts import db_engine
 
 
 def admin_fixture(db_engine):

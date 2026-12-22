@@ -12,7 +12,6 @@ from app.main import app
 from app.meals import CreditEntry, make_booking, remaining_credits, service_times
 from app.staff import KitchenTask, MealAttendance
 from app.subscriptions import Subscription, local_today
-from test_customer_accounts import db_engine
 
 
 def test_staff_workflow(db_engine, monkeypatch):

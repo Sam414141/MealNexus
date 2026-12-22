@@ -2,34 +2,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
-from app.accounts import COOKIE, CustomerSession, database_session
-from app.database import Base
+from app.accounts import COOKIE, CustomerSession
 from app.main import app
-
-
-@pytest.fixture
-def db_engine():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    from app.subscriptions import MealPlan, PLANS
-    with Session(engine) as db:
-        db.add_all([MealPlan(key=key, **terms) for key, terms in PLANS.items()])
-        from app.admin import TimingProposal
-        db.add(TimingProposal(id=1))
-        db.commit()
-    def testing_session():
-        with Session(engine) as db:
-            yield db
-    app.dependency_overrides[database_session] = testing_session
-    try:
-        yield engine
-    finally:
-        app.dependency_overrides.pop(database_session)
-        engine.dispose()
 
 
 def test_customer_journey(db_engine):

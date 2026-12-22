@@ -9,7 +9,6 @@ from app.meals import CreditEntry, MealBooking, aware, make_booking
 from app.notifications import Notification
 from app.subscriptions import Subscription, local_today
 from test_admin_controls import admin_fixture, client
-from test_customer_accounts import db_engine
 
 
 def test_finalized_timing_workflow(db_engine, monkeypatch):

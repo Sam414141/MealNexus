@@ -16,7 +16,6 @@ from app.food import RegularOrder
 from app.main import app
 from app.meals import CreditEntry, make_booking
 from app.subscriptions import Subscription, local_today
-from test_customer_accounts import db_engine
 
 
 def test_food_photo_workflow(db_engine, monkeypatch):

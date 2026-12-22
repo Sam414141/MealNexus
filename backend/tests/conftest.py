@@ -1,6 +1,34 @@
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from app import main
+from app.accounts import database_session
+from app.database import Base
+from app.subscriptions import MealPlan, PLANS
+from app.timings import TimingProposal
+
+
+@pytest.fixture
+def db_engine():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all([MealPlan(key=key, **terms) for key, terms in PLANS.items()])
+        db.add(TimingProposal(id=1))
+        db.commit()
+
+    def testing_session():
+        with Session(engine) as db:
+            yield db
+
+    main.app.dependency_overrides[database_session] = testing_session
+    try:
+        yield engine
+    finally:
+        main.app.dependency_overrides.pop(database_session, None)
+        engine.dispose()
 
 
 @pytest.fixture(autouse=True)
