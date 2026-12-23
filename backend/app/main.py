@@ -19,6 +19,7 @@ from .admin import router as admin_router
 from .self_service import router as self_service_router
 from .notifications import router as notifications_router
 from .email_notifications import router as email_router, email_tick, delivery_available
+from .refunds import router as refunds_router
 
 
 async def schedule_lunches(stop):
@@ -78,6 +79,7 @@ app.include_router(admin_router)
 app.include_router(self_service_router)
 app.include_router(notifications_router)
 app.include_router(email_router)
+app.include_router(refunds_router)
 
 
 @app.exception_handler(RequestValidationError)

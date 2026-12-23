@@ -46,7 +46,8 @@ export default function MealPlans() {
     <h1>Meal Subscription Plans</h1><p role="status">{error || 'Loading meal plans…'}</p>
   </main>
 
-  const active = data.subscriptions.find(item => item.status === 'active')
+  const active = data.subscriptions.find(item => item.status === 'active' ||
+    (item.status === 'refund_pending' && item.starts_on <= data.today && item.ends_on >= data.today))
   return (
     <div className="portal subscription-portal">
       <CustomerSidebar customer={data.customer} />
@@ -57,11 +58,11 @@ export default function MealPlans() {
         </div>
         <div className="subscription-banner">
           <Info size={20} aria-hidden="true" />
-          <p>{active ? <>
+          <p>{active?.status === 'refund_pending' ? 'Your plan is on refund hold. A new plan can be purchased after settlement.' : active ? <>
             Your <b>{active.plan_name}</b> is active for {active.credits} lunch credits and expires on <b>{formatDate(active.ends_on)}</b>.
             You can purchase another plan after it expires.
           </> : 'Choose a meal plan to get started.'}</p>
-          {active && <Link to="/customer/dashboard">View active plan</Link>}
+          {active && (active.status === 'refund_pending' ? <Link to="/customer/refunds">View refund request</Link> : <Link to="/customer/dashboard">View active plan</Link>)}
         </div>
         <div className="plan-grid">
           {Object.entries(data.plans).map(([key, plan]) => (
@@ -118,7 +119,7 @@ export default function MealPlans() {
           <ul className="subscription-list">{data.payment_requests.map(item => <li key={item.id}>
             <div><b>{item.plan_name}</b><p>{formatDate(item.starts_on)} – {formatDate(item.ends_on)} · {rupees(item.price_rupees)} · {serviceModeLabels[item.default_service_mode]} · {item.payment_method === 'razorpay' ? 'Razorpay (Test)' : 'Counter'}</p></div>
             <div><span className={'payment-status ' + item.status}>{statusLabels[item.status]}</span>
-              {item.payment_method === 'razorpay' && item.status !== 'payment_review' &&
+              {item.payment_method === 'razorpay' && !['payment_review', 'refunded'].includes(item.status) &&
                 <button type="button" disabled={busy} onClick={() => resumePayment(item)}>
                   {active || item.status === 'payment_window_closed' ? 'Check payment status' : 'Resume / check payment'}
                 </button>}

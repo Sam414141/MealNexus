@@ -57,6 +57,8 @@ class Subscription(Base):
     starts_on: Mapped[date]
     ends_on: Mapped[date]
     confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    refund_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
     payment_method: Mapped[str] = mapped_column(String(16), default="counter", server_default="counter")
     razorpay_order_id: Mapped[str | None] = mapped_column(String(96))
@@ -87,6 +89,7 @@ class SubscriptionPaymentRequest(Base):
     razorpay_order_id: Mapped[str | None] = mapped_column(String(96))
     razorpay_payment_id: Mapped[str | None] = mapped_column(String(96))
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     subscription_id: Mapped[int | None] = mapped_column(ForeignKey("subscriptions.id"))
     default_service_mode: Mapped[str] = mapped_column(String(16), default="dine_in", server_default="dine_in")
     default_delivery_address: Mapped[str | None] = mapped_column(String(500))
@@ -114,7 +117,11 @@ def local_today():
 
 
 def describe(row, today):
-    if row.ends_on < today:
+    if row.refunded_at:
+        status = "refunded"
+    elif row.refund_approved_at:
+        status = "refund_pending"
+    elif row.ends_on < today:
         status = "expired"
     elif row.starts_on > today:
         status = "scheduled"
@@ -129,7 +136,7 @@ def describe(row, today):
 def describe_request(row, today, db):
     if row.subscription_id is not None:
         return dict(describe(db.get(Subscription, row.subscription_id), today), payment_request_id=row.id)
-    status = "payment_review" if row.paid_at else "pending_payment" if row.starts_on >= today else "payment_window_closed"
+    status = "refunded" if row.refunded_at else "payment_review" if row.paid_at else "pending_payment" if row.starts_on >= today else "payment_window_closed"
     return {"id": row.id, "payment_request_id": row.id, "plan_name": row.plan_name,
             "price_rupees": row.price_rupees, "credits": row.credits, "starts_on": row.starts_on,
             "ends_on": row.ends_on, "status": status, "confirmed_at": None,
@@ -143,11 +150,11 @@ def lock_customer(db, customer_id):
 
 def purchase_conflict(db, customer_id, starts_on, ends_on, today):
     active = db.scalar(select(Subscription.id).where(Subscription.customer_id == customer_id,
-        Subscription.starts_on <= today, Subscription.ends_on >= today).limit(1))
+        Subscription.starts_on <= today, Subscription.ends_on >= today, Subscription.refunded_at.is_(None)).limit(1))
     if active is not None:
         return "You already have an active subscription. Purchase another after it expires."
     overlap = db.scalar(select(Subscription.id).where(Subscription.customer_id == customer_id,
-        Subscription.starts_on <= ends_on, Subscription.ends_on >= starts_on).limit(1))
+        Subscription.starts_on <= ends_on, Subscription.ends_on >= starts_on, Subscription.refunded_at.is_(None)).limit(1))
     if overlap is not None:
         return "Those dates overlap a confirmed subscription."
     return None
@@ -319,12 +326,15 @@ def pending_payments(include_history: bool = False, account: Customer = Depends(
         query = query.where(request.payment_method == "counter", request.paid_at.is_(None), request.starts_on >= today)
         query = query.order_by(request.starts_on, request.id)
     rows = db.execute(query)
-    return [
-        dict(describe_request(row, today, db), customer_name=name,
-             payment_status="paid" if row.subscription_id is not None else "review" if row.paid_at else
-             ("pending" if row.starts_on >= today else "closed"))
-        for row, name in rows
-    ]
+    result = []
+    for row, name in rows:
+        item = describe_request(row, today, db)
+        status = item["status"]
+        if status not in ("refunded", "refund_pending"):
+            status = "paid" if row.subscription_id is not None else "review" if row.paid_at else (
+                "pending" if row.starts_on >= today else "closed")
+        result.append(dict(item, customer_name=name, payment_status=status))
+    return result
 
 
 @router.post("/admin/counter-payments/{subscription_id}/confirm", dependencies=[Depends(allow_write)])

@@ -14,7 +14,7 @@ export default function AdminDashboard() {
         <Metric label="Customers / Active Plans" value={data.customers + ' / ' + data.active_plans} detail="Enabled customers and current plans" />
         <Metric label="Scheduled / Charged Today" value={data.scheduled + ' / ' + data.charged} detail={data.attended + ' verified attendances'} />
         <Metric label="Pending Kitchen Orders" value={data.pending_kitchen} detail="Subscription + regular combined" />
-        <Metric label="Revenue (MTD)" value={rupees(data.total_revenue)} detail={rupees(data.subscription_revenue) + ' plans · ' + rupees(data.regular_revenue) + ' regular'} />
+        <Metric label="Net Revenue (MTD)" value={rupees(data.total_revenue)} detail={rupees(data.subscription_revenue) + ' plans · ' + rupees(data.regular_revenue) + ' regular'} />
       </div>
       <div className="admin-grid">
         <section><PanelHeading title="Low-Stock Alerts" link={['/admin/inventory', 'Manage stock']} />

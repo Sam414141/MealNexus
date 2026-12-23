@@ -21,6 +21,8 @@ export const statusLabels = {
   pending_payment: 'Pending payment',
   payment_window_closed: 'Payment window closed',
   payment_review: 'Payment requires review',
+  refund_pending: 'Refund approved · awaiting settlement',
+  refunded: 'Refunded',
 }
 
 export const mealLabels = {
@@ -33,7 +35,7 @@ export const serviceModeLabels = { dine_in: 'Dine-in', takeaway: 'Takeaway', tif
 
 export function conflictingSubscription(subscriptions, start, end) {
   return subscriptions.find(item =>
-    item.status !== 'expired' &&
+    !['expired', 'refunded'].includes(item.status) &&
     item.starts_on <= end && item.ends_on >= start
   )
 }

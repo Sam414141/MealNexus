@@ -64,8 +64,8 @@
 .subscription-list li { padding: 14px 0; display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #c0c9c2; align-items: center; }
 .subscription-list li:last-child { border: 0; }
 .payment-status { font-size: 12px; border-radius: 12px; background: #e9ece9; color: #404943; padding: 4px 10px; display: inline-block; }
-.payment-status.paid, .payment-status.active, .payment-status.scheduled { background: #d7eee2; color: #04442f; }
-.payment-status.pending, .payment-status.pending_payment { background: #fce8c9; color: #754700; }
+.payment-status.paid, .payment-status.active, .payment-status.scheduled, .payment-status.refunded { background: #d7eee2; color: #04442f; }
+.payment-status.pending, .payment-status.pending_payment, .payment-status.refund_pending, .payment-status.approved { background: #fce8c9; color: #754700; }
 .payment-status.closed, .payment-status.payment_window_closed, .payment-status.review, .payment-status.payment_review { background: #f5d9d5; color: #8b2923; }
 .checkout-page { min-height: 100svh; background: #f8faf7; color: #191c1b; font: 14px/1.45 'Instrument Sans', sans-serif; }
 .checkout-header { background: white; display: flex; width: 100%; gap: 12px; padding: 16px max(20px, calc((100% - 1000px) / 2)); flex-wrap: nowrap; justify-content: flex-start; align-items: center; border-bottom: 1px solid #c0c9c2; }

@@ -124,7 +124,8 @@ export default function SubscriptionCheckout() {
   const { notify } = useToast()
   const { data, error } = useMealPlans()
   const plan = data?.plans[planKey]
-  const active = data?.subscriptions.find(item => item.status === 'active')
+  const active = data?.subscriptions.find(item => item.status === 'active' ||
+    (item.status === 'refund_pending' && item.starts_on <= data.today && item.ends_on >= data.today))
   const activeId = active?.id
   const unavailable = !!data && !plan && !active
   useEffect(() => {
@@ -138,7 +139,8 @@ export default function SubscriptionCheckout() {
       </header>
       <main className="checkout-main">
         {!data ? <p role="status">{error || 'Loading plan…'}</p> : active
-          ? <p>You already have an active subscription through {formatDate(active.ends_on)}. You can purchase another after it expires. <Link to="/customer/dashboard">View active plan</Link></p> : plan
+          ? active.status === 'refund_pending' ? <p>Your subscription is on refund hold. <Link to="/customer/refunds">View refund request</Link></p>
+            : <p>You already have an active subscription through {formatDate(active.ends_on)}. You can purchase another after it expires. <Link to="/customer/dashboard">View active plan</Link></p> : plan
           ? <CheckoutForm key={planKey} data={data} planKey={planKey} plan={plan} />
           : <p>This meal plan is unavailable. <Link to="/customer/plans">View meal plans</Link></p>}
       </main>

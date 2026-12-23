@@ -12,7 +12,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from .accounts import Customer, CustomerSession, allow_write, database_session, normalize_mobile
 from .database import Base
 from .delivery import DeliveryPincode, DeliveryPincodeInput
-from .food import RegularOrder
+from .food import RegularOrder, ordering_open
 from .meals import CreditEntry, IST, MealBooking, aware, correction_allowed, now_ist
 from .staff import KitchenTask, MealAttendance
 from .subscriptions import (MealPlan, Subscription, SubscriptionPaymentRequest, admin_account,
@@ -209,7 +209,7 @@ def admin_plans(account: Customer = Depends(admin_account), db: Session = Depend
     subscriptions = db.execute(select(Subscription, Customer.full_name, Subscription.credits + balance_query()).join(
         Customer, Customer.id == Subscription.customer_id).order_by(Subscription.id.desc()))
     return {"admin": admin_profile(account), "plans": [catalog_entry(row) for row in plans],
-            "subscriptions": [dict(describe(row, today), customer_name=name, remaining_credits=balance)
+            "subscriptions": [dict(describe(row, today), customer_name=name, remaining_credits=0 if row.refund_approved_at else balance)
                               for row, name, balance in subscriptions]}
 
 
@@ -381,6 +381,7 @@ def balance_query():
 
 def plan_counts(db, today):
     query = select(Subscription).where(Subscription.confirmed_at.is_not(None),
+                                      Subscription.refund_approved_at.is_(None),
                                       Subscription.starts_on <= today, Subscription.ends_on >= today)
     active = db.scalar(select(func.count()).select_from(query.where(Subscription.credits + balance_query() > 0).subquery()))
     exhausted = db.scalar(select(func.count()).select_from(query.where(Subscription.credits + balance_query() <= 0).subquery()))
@@ -397,11 +398,18 @@ def lunch_counts(db, start, finish):
 
 @router.get("/reports")
 def reports(month: date | None = None, account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
+    from .refunds import RefundRequest
     today = local_today()
     start, finish = month_bounds(month or today)
     paid_start, paid_finish = timestamp_bounds(start, finish)
     subscription = received_total(db, Subscription, Subscription.price_rupees, paid_start, paid_finish)
     regular = received_total(db, RegularOrder, RegularOrder.total_rupees, paid_start, paid_finish)
+    def refund_total(source):
+        return db.scalar(select(func.coalesce(func.sum(RefundRequest.amount_rupees), 0)).where(
+            source.is_not(None), RefundRequest.settled_at >= paid_start, RefundRequest.settled_at < paid_finish))
+    subscription_refunds = refund_total(RefundRequest.subscription_id)
+    regular_refunds = refund_total(RefundRequest.order_id)
+    payment_review_refunds = refund_total(RefundRequest.payment_request_id)
     charged, attended = lunch_counts(db, start, finish)
     # Plan counts are current balances, while payments and lunches use the selected month.
     active, exhausted = plan_counts(db, today)
@@ -413,7 +421,12 @@ def reports(month: date | None = None, account: Customer = Depends(admin_account
         weeks.append({"start": week_start, "end": week_end - timedelta(days=1),
                       "charged": weekly_charged, "attended": weekly_attended})
     return {"admin": admin_profile(account), "month": start, "today": today,
-            "subscription_revenue": subscription, "regular_revenue": regular, "total_revenue": subscription + regular,
+            "subscription_revenue": subscription - subscription_refunds,
+            "regular_revenue": regular - regular_refunds,
+            "total_revenue": subscription + regular - subscription_refunds - regular_refunds,
+            "gross_receipts": subscription + regular,
+            "sales_refunds": subscription_refunds + regular_refunds,
+            "payment_review_refunds": payment_review_refunds,
             "active_plans": active, "exhausted_plans": exhausted, "charged": charged, "attended": attended, "weeks": weeks}
 
 
@@ -424,6 +437,7 @@ def transactions(month: date | None = None, account: Customer = Depends(admin_ac
     start, finish = month_bounds(month or today)
     low, high = timestamp_bounds(start, finish)
     result = []
+    regular_window_open = ordering_open(db, today)
     for model, amount, service, kind in ((Subscription, Subscription.price_rupees, Subscription.starts_on, "subscription"),
                                          (RegularOrder, RegularOrder.total_rupees, RegularOrder.service_date, "order")):
         rows = db.execute(select(model, Customer.full_name, amount, service).join(
@@ -432,7 +446,14 @@ def transactions(month: date | None = None, account: Customer = Depends(admin_ac
             (model.confirmed_at.is_(None) & (service >= start) & (service < finish))))
         for row, name, total, service_date in rows:
             paid = aware(row.confirmed_at) if row.confirmed_at else None
-            status = "paid" if paid else "pending" if service_date >= today else "closed"
+            pending = service_date >= today if kind == "subscription" else service_date == today and regular_window_open
+            status = "paid" if paid else "pending" if pending else "closed"
+            if kind == "order" and row.cancelled_at:
+                status = "review" if paid else "cancelled"
+            if row.refunded_at:
+                status = "refunded"
+            elif row.refund_approved_at:
+                status = "refund_pending"
             result.append({"id": row.id, "kind": kind, "customer_name": name,
                            "description": row.plan_name if kind == "subscription" else "Regular food order",
                            "amount": total, "payment_method": row.payment_method, "service_date": service_date,
@@ -444,7 +465,7 @@ def transactions(month: date | None = None, account: Customer = Depends(admin_ac
         request.subscription_id.is_(None), ((request.paid_at >= low) & (request.paid_at < high)) |
         (request.paid_at.is_(None) & (request.starts_on >= start) & (request.starts_on < finish))))
     for row, name in rows:
-        status = "review" if row.paid_at else "pending" if row.starts_on >= today else "closed"
+        status = "refunded" if row.refunded_at else "review" if row.paid_at else "pending" if row.starts_on >= today else "closed"
         result.append({"id": row.id, "kind": "subscription_request", "customer_name": name,
                        "description": row.plan_name, "amount": row.price_rupees, "payment_method": row.payment_method,
                        "service_date": row.starts_on, "confirmed_at": aware(row.paid_at) if row.paid_at else None,
@@ -470,7 +491,8 @@ def overview(account: Customer = Depends(admin_account), db: Session = Depends(d
         ~MealBooking.id.in_(select(KitchenTask.booking_id).where(KitchenTask.booking_id.is_not(None),
                                                                KitchenTask.status == "completed"))))
     pending_orders = db.scalar(select(func.count()).select_from(RegularOrder).where(
-        RegularOrder.service_date == today, RegularOrder.confirmed_at.is_not(None),
+        RegularOrder.service_date == today, RegularOrder.confirmed_at.is_not(None), RegularOrder.cancelled_at.is_(None),
+        RegularOrder.refund_approved_at.is_(None),
         ~RegularOrder.id.in_(select(KitchenTask.order_id).where(KitchenTask.order_id.is_not(None),
                                                               KitchenTask.status == "completed"))))
     low_stock = db.scalars(select(InventoryItem).where(InventoryItem.quantity <= InventoryItem.reorder_level)

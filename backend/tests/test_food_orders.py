@@ -10,12 +10,14 @@ from PIL import Image
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app import accounts, razorpay_gateway as gateway
+from app import accounts, food, staff, razorpay_gateway as gateway
 from app.accounts import Customer
 from app.food import RegularOrder
 from app.main import app
 from app.meals import CreditEntry, make_booking
 from app.subscriptions import Subscription, local_today
+from app.timings import service_window
+from test_admin_controls import admin_fixture, client as role_client
 
 
 def test_food_photo_workflow(db_engine, monkeypatch):
@@ -89,6 +91,7 @@ def test_menu_orders_and_isolation(db_engine, monkeypatch):
     monkeypatch.setattr(gateway, "request", provider)
     headers = {"X-MealNexus-Client": "web"}
     today = local_today()
+    monkeypatch.setattr(food, "now_ist", lambda: service_window(today)[0])
     with TestClient(app, headers=headers) as buyer, TestClient(app, headers=headers) as other, TestClient(app, headers=headers) as admin:
         for index, client in enumerate((buyer, other, admin)):
             email = f"food-{index}@example.test"
@@ -194,3 +197,103 @@ def test_menu_orders_and_isolation(db_engine, monkeypatch):
         assert response.json()["meals"][0]["corrected"]
         assert "Private correction fixture" not in response.text
         assert other.get("/api/customer/history").json()["meals"] == []
+
+
+def test_regular_order_service_end(db_engine, monkeypatch):
+    admin_fixture(db_engine)
+    today = local_today()
+    _, end, _ = service_window(today)
+    clock = [end - timedelta(seconds=1)]
+    for module in (food, staff):
+        monkeypatch.setattr(module, "now_ist", lambda: clock[0])
+    monkeypatch.setattr(gateway, "RAZORPAY_KEY_ID", "rzp_test_fixture")
+    monkeypatch.setattr(gateway, "RAZORPAY_KEY_SECRET", "fixture-secret")
+    payment = {"id": "pay_cutoff", "order_id": "order_cutoff", "amount": 10000,
+               "currency": "INR", "amount_refunded": 0, "status": "authorized", "captured": False}
+
+    def provider(path, payload=None):
+        if path == "orders":
+            return {"id": "order_cutoff", "amount": 10000, "currency": "INR", "status": "created"}
+        if path == "payments/pay_cutoff":
+            return payment
+        if path == "orders/order_cutoff/payments":
+            return {"items": [payment]}
+        raise AssertionError("Payment capture must not be attempted after closing.")
+
+    monkeypatch.setattr(gateway, "request", provider)
+    with role_client("customer") as buyer, role_client("admin") as admin, role_client("staff") as worker:
+        item = admin.post("/api/admin/menu/items", json={"name": "Cutoff Fixture", "description": "Test",
+                          "category": "Thali", "price_rupees": 100}).json()["id"]
+        assert admin.post("/api/admin/menu/publish", json={"service_date": str(today), "item_ids": [item]}).status_code == 200
+        assert buyer.get("/api/customer/menu").json()["ordering_open"]
+        body = {"service_date": str(today), "lines": [{"food_item_id": item, "quantity": 1}],
+                "expected_total_rupees": 100, "fulfillment": "takeaway", "payment_method": "counter"}
+        paid = buyer.post("/api/customer/orders", json=dict(body, request_id=str(uuid4()))).json()["id"]
+        open_request = dict(body, request_id=str(uuid4()))
+        pending = buyer.post("/api/customer/orders", json=open_request).json()["id"]
+        online = buyer.post("/api/customer/orders", json=dict(body, request_id=str(uuid4()),
+                            payment_method="razorpay")).json()["id"]
+        assert admin.post(f"/api/admin/food-orders/{paid}/confirm").status_code == 200
+        clock[0] = end
+        assert not buyer.get("/api/customer/menu").json()["ordering_open"]
+        assert buyer.post("/api/customer/orders", json=dict(body, request_id=str(uuid4()))).status_code == 409
+        assert buyer.post("/api/customer/orders", json=open_request).json()["id"] == pending
+        assert admin.post(f"/api/admin/food-orders/{pending}/confirm").status_code == 409
+        assert admin.post(f"/api/admin/food-orders/{paid}/confirm").status_code == 200
+        assert not admin.get("/api/admin/food-orders").json()["ordering_open"]
+        transactions = admin.get("/api/admin/transactions").json()["transactions"]
+        assert next(row for row in transactions if row["kind"] == "order" and row["id"] == pending)["status"] == "closed"
+        assert worker.post(f"/api/customer/orders/{pending}/cancel").status_code == 403
+        assert buyer.post(f"/api/customer/orders/{pending}/cancel").json()["payment_status"] == "cancelled"
+        assert buyer.post(f"/api/customer/orders/{pending}/cancel").json()["payment_status"] == "cancelled"
+        assert admin.post(f"/api/admin/food-orders/{pending}/confirm").status_code == 409
+        assert buyer.post(f"/api/customer/orders/{paid}/cancel").status_code == 409
+        proof = {"razorpay_order_id": "order_cutoff", "razorpay_payment_id": "pay_cutoff",
+                 "razorpay_signature": hmac.new(b"fixture-secret", b"order_cutoff|pay_cutoff", hashlib.sha256).hexdigest()}
+        assert buyer.post(f"/api/customer/orders/{online}/verify-payment", json=proof).status_code == 409
+        assert buyer.post(f"/api/customer/orders/{online}/resume-payment").status_code == 409
+        assert buyer.post(f"/api/customer/orders/{online}/cancel").status_code == 409
+        payment.update(status="captured", captured=True)
+        assert buyer.post(f"/api/customer/orders/{online}/resume-payment").json()["payment_status"] == "paid"
+        for status in ("preparing", "ready"):
+            assert worker.post(f"/api/staff/kitchen/order/{paid}", json={"status": status}).status_code == 200
+        order = next(row for row in buyer.get("/api/customer/history").json()["orders"] if row["id"] == paid)
+        assert worker.post(f"/api/staff/handover/order/{paid}", json={"action": "pickup", "pickup_code": order["pickup_code"]}).status_code == 200
+
+
+def test_cancelled_online_order_reconciles_late_capture(db_engine, monkeypatch):
+    admin_fixture(db_engine)
+    today = local_today()
+    monkeypatch.setattr(food, "now_ist", lambda: service_window(today)[0])
+    monkeypatch.setattr(gateway, "RAZORPAY_KEY_ID", "rzp_test_fixture")
+    monkeypatch.setattr(gateway, "RAZORPAY_KEY_SECRET", "fixture-secret")
+    payments = []
+
+    def provider(path, payload=None):
+        if path == "orders":
+            return {"id": "order_cancelled", "amount": 10000, "currency": "INR", "status": "created"}
+        if path == "orders/order_cancelled/payments":
+            return {"items": payments}
+        if path == "orders/order_cancelled":
+            return {"id": "order_cancelled", "amount": 10000, "amount_paid": 0, "currency": "INR", "status": "created"}
+        if path == "payments/pay_delayed":
+            return payments[0]
+        raise AssertionError("Unexpected gateway action")
+
+    monkeypatch.setattr(gateway, "request", provider)
+    with role_client("customer") as buyer, role_client("admin") as admin, role_client("staff") as worker:
+        item = admin.post("/api/admin/menu/items", json={"name": "Cancel Fixture", "description": "Test",
+                          "category": "Thali", "price_rupees": 100}).json()["id"]
+        assert admin.post("/api/admin/menu/publish", json={"service_date": str(today), "item_ids": [item]}).status_code == 200
+        order = buyer.post("/api/customer/orders", json={"request_id": str(uuid4()), "service_date": str(today),
+            "lines": [{"food_item_id": item, "quantity": 1}], "expected_total_rupees": 100,
+            "fulfillment": "takeaway", "payment_method": "razorpay"}).json()
+        order_id = order["id"]
+        assert buyer.post(f"/api/customer/orders/{order_id}/cancel").json()["payment_status"] == "cancelled"
+        assert "checkout" not in buyer.post(f"/api/customer/orders/{order_id}/resume-payment").json()
+        payments.append({"id": "pay_delayed", "order_id": "order_cancelled", "amount": 10000, "currency": "INR",
+                         "amount_refunded": 0, "status": "captured", "captured": True})
+        result = buyer.post(f"/api/customer/orders/{order_id}/resume-payment").json()
+        assert result["payment_status"] == "review" and "checkout" not in result
+        assert worker.get("/api/staff/queue").json()["orders"] == []
+        assert buyer.get("/api/customer/refunds").json()["payments"][0]["reference_id"] == order_id

@@ -104,6 +104,8 @@ def days_between(start, end):
 
 
 def remaining_credits(db, subscription):
+    if subscription.refund_approved_at is not None:
+        return 0
     delta = db.scalar(select(func.coalesce(func.sum(CreditEntry.delta), 0))
                       .join(MealBooking).where(MealBooking.subscription_id == subscription.id))
     return subscription.credits + delta
@@ -125,7 +127,7 @@ def ledger_entries(db, subscription_id):
 
 
 def requestable(subscription, day, cutoff, now):
-    return (subscription.starts_on <= day <= subscription.ends_on and
+    return (subscription.refund_approved_at is None and subscription.starts_on <= day <= subscription.ends_on and
             day >= now.date() and subscription.confirmed_at is not None and
             aware(subscription.confirmed_at) <= cutoff and now <= cutoff)
 
@@ -170,6 +172,8 @@ def day_status(booking, entries, now):
 
 def settle_and_schedule(db, subscription, now):
     """Caller holds the subscription row lock for all ledger and booking writes."""
+    if subscription.refund_approved_at is not None:
+        return
     bookings = booking_entries(db, subscription.id)
     ledger = ledger_entries(db, subscription.id)
     overrides = service_overrides(db, subscription.id)
@@ -211,6 +215,7 @@ def scheduler_tick():
     with Session(engine) as db:
         ids = list(db.scalars(select(Subscription.id).where(
             Subscription.confirmed_at.is_not(None),
+            Subscription.refund_approved_at.is_(None),
             Subscription.starts_on <= today + timedelta(days=WINDOW - 1),
             (Subscription.ends_on >= today) | Subscription.id.in_(
                 select(MealBooking.subscription_id).where(
@@ -223,7 +228,7 @@ def scheduler_tick():
             lock_timings(db)
             subscription = db.scalar(select(Subscription).where(
                 Subscription.id == subscription_id).with_for_update())
-            if subscription and subscription.confirmed_at:
+            if subscription and subscription.confirmed_at and subscription.refund_approved_at is None:
                 now = now_ist()
                 settle_and_schedule(db, subscription, now)
                 db.flush()
@@ -240,6 +245,8 @@ def calendar_details(db, subscription, now):
     ledger = ledger_entries(db, subscription.id)
     overrides = service_overrides(db, subscription.id)
     remaining = subscription.credits + sum(sum(entries) for entries in ledger.values())
+    if subscription.refund_approved_at is not None:
+        remaining = 0
     days = []
     for day in days_between(subscription.starts_on, subscription.ends_on):
         booking = bookings.get(day)
@@ -253,6 +260,8 @@ def calendar_details(db, subscription, now):
             booking and (booking.skip_requested_at or booking.closed_at))
         status = day_status(booking, entries, now) if booking else (
             "available" if requestable(subscription, day, cutoff, now) else "unavailable")
+        if subscription.refund_approved_at is not None and not entries and status != "skipped":
+            status = "unavailable"
         if status == "available" and remaining <= 0:
             status, can_skip = "unavailable", False
         attendance = attendance_for(db, booking.id) if booking else None
@@ -295,6 +304,8 @@ def change_service(subscription_id: int, data: MealServiceInput, account: Custom
         Subscription.id == subscription_id, Subscription.customer_id == account.id).with_for_update())
     if not subscription or not subscription.confirmed_at:
         raise HTTPException(404, "Confirmed subscription not found.")
+    if subscription.refund_approved_at is not None:
+        raise HTTPException(409, "This subscription is on refund hold or has been refunded.")
     day = data.service_date
     if not subscription.starts_on <= day <= subscription.ends_on:
         raise HTTPException(422, "Choose a meal within your subscription validity.")
@@ -327,6 +338,8 @@ def skip(subscription_id: int, data: SkipRange, account: Customer = Depends(cust
         Subscription.id == subscription_id, Subscription.customer_id == account.id).with_for_update())
     if not subscription or not subscription.confirmed_at:
         raise HTTPException(404, "Confirmed subscription not found.")
+    if subscription.refund_approved_at is not None:
+        raise HTTPException(409, "This subscription is on refund hold or has been refunded.")
     if not subscription.starts_on <= data.starts_on <= data.ends_on <= subscription.ends_on:
         raise HTTPException(422, "Choose a range within your subscription validity.")
     now = now_ist()

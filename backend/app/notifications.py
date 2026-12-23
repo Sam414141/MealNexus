@@ -53,7 +53,7 @@ def emit(db, customer_id, key, kind, title, message, occurred_at, known=None):
 
 def service_alerts(db, subscription, now, known=None):
     """Persist each alert once; only materialized, eligible lunches receive reminders."""
-    if not subscription.confirmed_at or not subscription.starts_on <= now.date() <= subscription.ends_on:
+    if not subscription.confirmed_at or subscription.refund_approved_at is not None or not subscription.starts_on <= now.date() <= subscription.ends_on:
         return
     key = f"sub:{subscription.id}"
     customer_id = subscription.customer_id
@@ -117,8 +117,12 @@ def credit_notice(db, subscription, booking, entry, known=None):
 
 
 def regular_payment_notice(db, row, known=None):
-    emit(db, row.customer_id, f"order:{row.id}:confirmed", "order", "Regular order payment confirmed",
-         f"ORD-{row.id} · {row.service_date:%d %b %Y}.", row.confirmed_at, known)
+    if row.cancelled_at:
+        emit(db, row.customer_id, f"order:{row.id}:payment-review", "order", "Order payment requires review",
+             f"A payment was captured for cancelled order ORD-{row.id}. Contact the mess administrator.", row.confirmed_at, known)
+    else:
+        emit(db, row.customer_id, f"order:{row.id}:confirmed", "order", "Regular order payment confirmed",
+             f"ORD-{row.id} · {row.service_date:%d %b %Y}.", row.confirmed_at, known)
 
 
 def attendance_notice(db, subscription, booking, row, known=None):
