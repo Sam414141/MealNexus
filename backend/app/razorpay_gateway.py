@@ -83,7 +83,7 @@ def captured_payment(order_id, payment_id, amount, *, allow_capture=True):
     check_payment(payment, order_id, payment_id, amount)
     if payment.get("status") == "authorized":
         if not allow_capture:
-            raise HTTPException(409, "Current subscription or delivery rules prevent capturing this payment.")
+            raise HTTPException(409, "This purchase is no longer eligible for payment capture.")
         try:
             payment = request(f"payments/{payment_id}/capture", {"amount": amount, "currency": "INR"})
         except HTTPException:
@@ -114,3 +114,14 @@ def reconcile_order(order_id, amount, *, allow_capture=True):
             order.get("amount_paid") != 0 or any(item.get("status") != "failed" for item in items)):
         raise HTTPException(409, "Payment is being processed or requires review. Check again before retrying.")
     return None
+
+
+def verify_processed_refund(payment_id, refund_id, amount):
+    require_test_mode()
+    if (not isinstance(payment_id, str) or not re.fullmatch(r"pay_[A-Za-z0-9]{1,80}", payment_id) or
+            not re.fullmatch(r"rfnd_[A-Za-z0-9]{1,80}", refund_id)):
+        raise HTTPException(422, "Enter a valid Razorpay Test Mode refund reference.")
+    refund = request(f"payments/{payment_id}/refunds/{refund_id}")
+    if (refund.get("id") != refund_id or refund.get("payment_id") != payment_id or
+            refund.get("amount") != amount or refund.get("currency") != "INR" or refund.get("status") != "processed"):
+        raise HTTPException(409, "A processed full refund for this payment is required.")

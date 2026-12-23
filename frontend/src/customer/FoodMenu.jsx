@@ -47,7 +47,7 @@ export default function FoodMenu({ ordering = false }) {
   const cardItems = ordering ? visible : visible.filter(item => item.category !== 'Breads & Sides')
   const byId = new Map(items.map(item => [item.id, item]))
   const cartItems = Object.entries(cart).map(([id, quantity]) => ({ item: byId.get(Number(id)), quantity, id: Number(id) }))
-  const validCart = cartItems.length > 0 && cartItems.every(({ item }) => item?.available)
+  const validCart = data?.ordering_open && cartItems.length > 0 && cartItems.every(({ item }) => item?.available)
   const total = cartItems.reduce((sum, { item, quantity }) => sum + (item?.price_rupees || 0) * quantity, 0)
   const cartCount = cartItems.reduce((sum, { quantity }) => sum + quantity, 0)
 
@@ -79,8 +79,13 @@ export default function FoodMenu({ ordering = false }) {
       if (order.checkout) {
         try {
           const verified = await payWithRazorpay(order, 'orders')
-          notice = verified ? 'Test payment confirmed.' : 'Checkout closed. Resume from your order history.'
-          noticeTone = verified ? 'success' : 'info'
+          if (verified?.payment_status === 'review') {
+            notice = 'Payment requires administrator refund review.'
+            noticeTone = 'warning'
+          } else {
+            notice = verified ? 'Test payment confirmed.' : 'Checkout closed. Resume from your order history.'
+            noticeTone = verified ? 'success' : 'info'
+          }
         } catch {
           notice = 'Payment needs verification. Check your order history before paying again.'
           noticeTone = 'warning'
@@ -111,6 +116,8 @@ export default function FoodMenu({ ordering = false }) {
           <Link className="action-primary" to="/customer/orders"><ShoppingBag size={16} />Order extra items</Link></div>}</header>
       {data.subscription_lunch && <div className="food-notice"><Info size={18} />
         <p>Your scheduled subscription lunch is covered by one meal credit. Regular orders are paid separately.</p></div>}
+      {ordering && !data.ordering_open && <div className="food-notice" role="status"><Info size={18} />
+        <p>Regular food ordering closed at {data.service_end} IST. Check your history for existing orders.</p></div>}
       {!data.published ? <section><h2>Today's menu is not published</h2><p>Check again after the mess publishes today's menu.</p>
         <button onClick={refresh}>Refresh</button></section> : <>
         <div className="food-filters"><label className="food-search"><Search size={18} /><input aria-label="Search dishes" placeholder="Search dishes..." value={query} onChange={e => setQuery(e.target.value)} /></label>
@@ -118,7 +125,7 @@ export default function FoodMenu({ ordering = false }) {
         <div className={ordering ? 'food-order-layout' : ''}>
           <div className={'food-grid ' + (ordering ? 'order-grid' : '')}>
             {cardItems.map(item => <FoodCard item={item} key={item.id} daily={!ordering}>
-              {ordering && <button className="action-primary" type="button" disabled={!item.available || busy || (cart[item.id] || 0) >= 20}
+              {ordering && <button className="action-primary" type="button" disabled={!data.ordering_open || !item.available || busy || (cart[item.id] || 0) >= 20}
                 onClick={() => changeQuantity(item.id, 1)}>Add to cart</button>}
             </FoodCard>)}
             {!visible.length && <p>No matching dishes.</p>}
@@ -127,7 +134,7 @@ export default function FoodMenu({ ordering = false }) {
             {cartItems.length ? <ul>{cartItems.map(({ id, item, quantity }) => <li key={id}>
               <div><b>{item?.name || 'Unavailable dish'}</b><small>{item ? rupees(item.price_rupees) : 'Unavailable'} × {quantity}</small></div>
               <div className="cart-quantity"><button type="button" aria-label={'Remove one ' + (item?.name || 'dish')} disabled={busy} onClick={() => changeQuantity(id, -1)}>−</button>
-                <span>{quantity}</span><button type="button" aria-label={'Add one ' + (item?.name || 'dish')} disabled={busy || !item?.available || quantity >= 20} onClick={() => changeQuantity(id, 1)}>+</button></div>
+                <span>{quantity}</span><button type="button" aria-label={'Add one ' + (item?.name || 'dish')} disabled={!data.ordering_open || busy || !item?.available || quantity >= 20} onClick={() => changeQuantity(id, 1)}>+</button></div>
             </li>)}</ul> : <p>Your cart is empty.</p>}
             <form onSubmit={place}>
               <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeField(setInstructions, e.target.value)} placeholder="Optional" /></label>

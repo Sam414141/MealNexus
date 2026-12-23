@@ -179,13 +179,13 @@ export function RegularOrdersAdmin() {
   return <div className="portal subscription-portal"><AdminSidebar admin={data.admin} />
     <main className="portal-main food-portal"><header><h1>Regular food orders</h1><p>Review orders and confirm counter receipts after payment.</p></header>
       <section><div className="payment-heading"><h2>Regular orders</h2><label>Payment status<select value={filter} onChange={e => setFilter(e.target.value)}>
-        <option value="all">All orders</option><option value="paid">Paid</option><option value="pending">Pending</option></select></label></div>
+        <option value="all">All orders</option><option value="paid">Paid</option><option value="pending">Pending</option><option value="cancelled">Cancelled</option><option value="review">Requires review</option><option value="refund_pending">Refund awaiting settlement</option><option value="refunded">Refunded</option></select></label></div>
         {error && <p className="inline-error">{error}</p>}
         {visible.length ? <ResponsiveTable columns={['Reference', 'Customer', 'Items', 'Service', 'Total', 'Payment', 'Action']}>{visible.map(row => <tr key={row.id}><td>ORD-{row.id} · {formatDate(row.service_date)}</td><td>{row.customer_name}</td>
             <td>{row.lines.map(line => line.name + ' × ' + line.quantity).join(', ')}{row.instructions && <p>{row.instructions}</p>}</td>
             <td>{row.fulfillment === 'dine_in' ? 'Dine-in' : 'Takeaway'}</td>
-            <td>{rupees(row.total_rupees)}</td><td>{row.payment_status === 'paid' ? 'Paid' : 'Pending'} · {row.payment_method === 'counter' ? 'Counter' : 'Razorpay Test'}</td>
-            <td>{row.payment_status === 'pending' && row.payment_method === 'counter' && row.service_date === data.today &&
+            <td>{rupees(row.total_rupees)}</td><td>{({paid: 'Paid', pending: 'Pending', cancelled: 'Cancelled', review: 'Requires review', refund_pending: 'Refund awaiting settlement', refunded: 'Refunded'})[row.payment_status]} · {row.payment_method === 'counter' ? 'Counter' : 'Razorpay Test'}</td>
+            <td>{row.payment_status === 'pending' && row.payment_method === 'counter' && row.service_date === data.today && data.ordering_open &&
               <button className="action-outline" disabled={busy} onClick={() => setSelected(row)}>Confirm receipt</button>}</td></tr>)}</ResponsiveTable> : <p>No matching orders.</p>}
         {selected && <div className="credit-reason"><h2>Confirm payment</h2><p>Confirm receipt of {rupees(selected.total_rupees)} for ORD-{selected.id}.</p>
           <button className="action-outline" disabled={busy} onClick={() => setSelected(null)}>Cancel</button>

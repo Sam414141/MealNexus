@@ -18,7 +18,7 @@ from .database import Base
 from .meals import MealBooking, CreditEntry, aware, day_status, now_ist
 from .subscriptions import Subscription, VerifyPayment, admin_account, customer_account, local_today
 from . import razorpay_gateway as gateway
-from .timings import timing_for, timing_versions
+from .timings import service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api")
 Category = Literal["Thali", "Curry", "Dal & Rice", "Breads & Sides", "Beverage"]
@@ -87,6 +87,9 @@ class RegularOrder(Base):
     total_rupees: Mapped[int]
     payment_method: Mapped[str] = mapped_column(String(16))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refund_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
     razorpay_order_id: Mapped[str | None] = mapped_column(String(96))
     razorpay_payment_id: Mapped[str | None] = mapped_column(String(96))
@@ -178,6 +181,11 @@ def menu_items(db, menu):
 def menu_for(db, service_date, lock=False):
     query = select(DailyMenu).where(DailyMenu.service_date == service_date)
     return db.scalar(query.with_for_update() if lock else query)
+
+
+def ordering_open(db, service_date):
+    now = now_ist()
+    return service_date == now.date() and now < service_window(service_date, timing_versions(db))[1]
 
 
 @router.get("/admin/menu")
@@ -278,12 +286,14 @@ def customer_menu(account: Customer = Depends(customer_account), db: Session = D
     menu = menu_for(db, today)
     booking = db.scalar(select(MealBooking).join(Subscription).where(
         Subscription.customer_id == account.id, MealBooking.service_date == today,
+        Subscription.refund_approved_at.is_(None),
         MealBooking.skip_requested_at.is_(None), MealBooking.closed_at.is_(None)))
     has_lunch = booking is not None and not db.scalar(select(CreditEntry.id).where(
         CreditEntry.booking_id == booking.id, CreditEntry.delta == 1))
     return {"customer": {"id": account.id, "full_name": account.full_name}, "today": today,
             "published": menu is not None, "items": menu_items(db, menu), "subscription_lunch": has_lunch,
             "service_time": start, "service_end": end,
+            "ordering_open": ordering_open(db, today),
             "razorpay_available": gateway.available()}
 
 
@@ -295,16 +305,23 @@ def order_lines(db, order):
 
 
 def describe_order(db, order):
+    status = "paid" if order.confirmed_at else "pending"
+    if order.cancelled_at:
+        status = "review" if order.confirmed_at else "cancelled"
+    if order.refunded_at:
+        status = "refunded"
+    elif order.refund_approved_at:
+        status = "refund_pending"
     return {"id": order.id, "service_date": order.service_date, "created_at": order.created_at,
             "total_rupees": order.total_rupees, "payment_method": order.payment_method,
-            "payment_status": "paid" if order.confirmed_at else "pending",
+            "payment_status": status,
             "confirmed_at": order.confirmed_at, "fulfillment": order.fulfillment,
             "instructions": order.instructions, "lines": order_lines(db, order)}
 
 
 def checkout_result(db, order, allow_checkout=True):
     result = describe_order(db, order)
-    if allow_checkout and order.payment_method == "razorpay" and not order.confirmed_at:
+    if allow_checkout and order.payment_method == "razorpay" and not order.confirmed_at and not order.cancelled_at:
         result["checkout"] = gateway.checkout_options(order.razorpay_order_id, order.total_rupees * 100)
     return result
 
@@ -329,6 +346,8 @@ def place_order(data: OrderInput, account: Customer = Depends(customer_account),
         return checkout_result(db, previous, allow_checkout=False)
     if data.service_date != local_today():
         raise HTTPException(422, "Order from today's published menu.")
+    if not ordering_open(db, data.service_date):
+        raise HTTPException(409, "Today's regular food ordering window has closed.")
     menu = menu_for(db, data.service_date, lock=True)
     if not menu:
         raise HTTPException(409, "Today's menu is not published.")
@@ -351,7 +370,7 @@ def place_order(data: OrderInput, account: Customer = Depends(customer_account),
         db.add(RegularOrderLine(order_id=order.id, food_item_id=item_id, name=item["name"],
                                 quantity=quantity, unit_price_rupees=item["price_rupees"]))
     db.commit()
-    return checkout_result(db, order)
+    return checkout_result(db, order, allow_checkout=ordering_open(db, order.service_date))
 
 
 def owned_online_order(order_id, account, db):
@@ -362,6 +381,33 @@ def owned_online_order(order_id, account, db):
     if row.payment_method != "razorpay" or not row.razorpay_order_id:
         raise HTTPException(409, "This order uses counter payment.")
     return row
+
+
+def record_order_payment(db, row, payment_id):
+    row.razorpay_payment_id = payment_id
+    row.confirmed_at = datetime.now(timezone.utc)
+    from .notifications import regular_payment_notice
+    regular_payment_notice(db, row)
+    db.commit()
+
+
+@router.post("/customer/orders/{order_id}/cancel", dependencies=[Depends(allow_write)])
+def cancel_order(order_id: int, account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
+    row = db.scalar(select(RegularOrder).where(RegularOrder.id == order_id,
+                    RegularOrder.customer_id == account.id).with_for_update())
+    if not row:
+        raise HTTPException(404, "Order not found.")
+    if row.confirmed_at:
+        raise HTTPException(409, "Paid orders require administrator refund review.")
+    if not row.cancelled_at:
+        if row.payment_method == "razorpay":
+            payment_id = gateway.reconcile_order(row.razorpay_order_id, row.total_rupees * 100, allow_capture=False)
+            if payment_id:
+                record_order_payment(db, row, payment_id)
+                raise HTTPException(409, "Payment was captured. Request administrator refund review.")
+        row.cancelled_at = datetime.now(timezone.utc)
+        db.commit()
+    return describe_order(db, row)
 
 
 @router.post("/customer/orders/{order_id}/verify-payment", dependencies=[Depends(allow_write)])
@@ -375,12 +421,10 @@ def verify_order(order_id: int, data: VerifyPayment, account: Customer = Depends
         if row.razorpay_payment_id != data.razorpay_payment_id:
             raise HTTPException(409, "Order already paid.")
     else:
-        row.razorpay_payment_id = gateway.captured_payment(
-            row.razorpay_order_id, data.razorpay_payment_id, row.total_rupees * 100)
-        row.confirmed_at = datetime.now(timezone.utc)
-        from .notifications import regular_payment_notice
-        regular_payment_notice(db, row)
-        db.commit()
+        payment_id = gateway.captured_payment(
+            row.razorpay_order_id, data.razorpay_payment_id, row.total_rupees * 100,
+            allow_capture=not row.cancelled_at and ordering_open(db, row.service_date))
+        record_order_payment(db, row, payment_id)
     return describe_order(db, row)
 
 
@@ -389,21 +433,19 @@ def resume_order(order_id: int, account: Customer = Depends(customer_account),
                  db: Session = Depends(database_session)):
     row = owned_online_order(order_id, account, db)
     if not row.confirmed_at:
-        payment_id = gateway.reconcile_order(row.razorpay_order_id, row.total_rupees * 100)
+        payment_id = gateway.reconcile_order(row.razorpay_order_id, row.total_rupees * 100,
+                                             allow_capture=not row.cancelled_at and ordering_open(db, row.service_date))
         if payment_id:
-            row.razorpay_payment_id = payment_id
-            row.confirmed_at = datetime.now(timezone.utc)
-            from .notifications import regular_payment_notice
-            regular_payment_notice(db, row)
-            db.commit()
-    return checkout_result(db, row, allow_checkout=row.service_date == local_today())
+            record_order_payment(db, row, payment_id)
+    return checkout_result(db, row, allow_checkout=ordering_open(db, row.service_date))
 
 
 @router.get("/admin/food-orders")
 def admin_orders(account: Customer = Depends(admin_account), db: Session = Depends(database_session)):
     rows = db.execute(select(RegularOrder, Customer.full_name).join(Customer, Customer.id == RegularOrder.customer_id)
                       .order_by(RegularOrder.id.desc()))
-    return {"admin": {"full_name": account.full_name}, "today": local_today(),
+    today = local_today()
+    return {"admin": {"full_name": account.full_name}, "today": today, "ordering_open": ordering_open(db, today),
             "orders": [dict(describe_order(db, row), customer_name=name) for row, name in rows]}
 
 
@@ -415,8 +457,10 @@ def confirm_order(order_id: int, account: Customer = Depends(admin_account), db:
     if row.payment_method != "counter":
         raise HTTPException(409, "Online payments require gateway verification.")
     if not row.confirmed_at:
-        if row.service_date != local_today():
-            raise HTTPException(409, "This order's service date has passed.")
+        if row.cancelled_at:
+            raise HTTPException(409, "This order has been cancelled.")
+        if not ordering_open(db, row.service_date):
+            raise HTTPException(409, "This order's payment window has closed.")
         row.confirmed_at = datetime.now(timezone.utc)
         row.confirmed_by = account.id
         from .notifications import regular_payment_notice
@@ -442,8 +486,13 @@ def history(account: Customer = Depends(customer_account), db: Session = Depends
                        "corrected": 1 in entries, "service_mode": booking.service_mode,
                        "attendance_verified_at": aware(attendance.verified_at) if attendance else None,
                        **customer_task_state(db, "booking", booking.id)})
-    orders = db.scalars(select(RegularOrder).where(RegularOrder.customer_id == account.id)
-                        .order_by(RegularOrder.id.desc()))
+    orders = []
+    for row in db.scalars(select(RegularOrder).where(RegularOrder.customer_id == account.id)
+                          .order_by(RegularOrder.id.desc())):
+        task = customer_task_state(db, "order", row.id)
+        if row.cancelled_at or row.refund_approved_at:
+            task["pickup_code"] = None
+        orders.append(dict(describe_order(db, row), **task))
     return {"customer": {"id": account.id, "full_name": account.full_name}, "today": now.date(),
-            "meals": ledger, "orders": [dict(describe_order(db, row), **customer_task_state(db, "order", row.id))
-                                       for row in orders]}
+            "ordering_open": ordering_open(db, now.date()),
+            "meals": ledger, "orders": orders}

@@ -14,7 +14,7 @@ export function AdminShell({ data, title, subtitle, error, refresh, children, ac
 
 export function AdminTabs() {
   return <nav className="admin-tabs" aria-label="Payments, inventory and reports">
-    {[['payments', 'Payments'], ['inventory', 'Inventory'], ['reports', 'Reports']].map(([path, label]) =>
+    {[['payments', 'Payments'], ['inventory', 'Inventory'], ['reports', 'Reports'], ['refunds', 'Refunds']].map(([path, label]) =>
       <NavLink key={path} to={'/admin/' + path}>{label}</NavLink>)}
   </nav>
 }

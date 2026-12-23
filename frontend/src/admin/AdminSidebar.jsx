@@ -21,7 +21,7 @@ export default function AdminSidebar({ admin }) {
   const { pathname } = useLocation()
   return <PortalSidebar title="Admin Console" label="Administrator navigation" account={admin} role="Admin" className="admin-sidebar">
     {links.map(([path, label, Icon]) =>
-      <NavLink key={path} to={path} className={path === '/admin/payments' && ['/admin/inventory', '/admin/reports'].includes(pathname) ? 'admin-nav-active' : undefined}>
+      <NavLink key={path} to={path} className={path === '/admin/payments' && ['/admin/inventory', '/admin/reports', '/admin/refunds'].includes(pathname) ? 'admin-nav-active' : undefined}>
         <Icon size={18} aria-hidden="true" />{label}</NavLink>)}
   </PortalSidebar>
 }

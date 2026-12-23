@@ -126,7 +126,8 @@ def attendance_for(db, booking_id):
 
 def is_charged(db, booking, subscription, today):
     if (booking.service_date != today or booking.skip_requested_at or booking.closed_at or
-            not subscription.confirmed_at or not subscription.starts_on <= today <= subscription.ends_on):
+            not subscription.confirmed_at or subscription.refund_approved_at is not None or
+            not subscription.starts_on <= today <= subscription.ends_on):
         return False
     entries = {row.delta: row for row in db.scalars(select(CreditEntry).where(CreditEntry.booking_id == booking.id))}
     return -1 in entries and 1 not in entries
@@ -150,7 +151,8 @@ def locked_source(db, kind, record_id):
 def eligible_source(db, kind, record, subscription, today):
     if kind == "booking":
         return is_charged(db, record, subscription, today)
-    return record.service_date == today and record.confirmed_at is not None
+    return (record.service_date == today and record.confirmed_at is not None and record.cancelled_at is None
+            and record.refund_approved_at is None)
 
 
 def service_mode(kind, record):
@@ -210,12 +212,13 @@ def kitchen_queue(account: Customer = Depends(staff_account), db: Session = Depe
     records = [source_detail(db, "booking", booking, customer, lunch_items)
                for booking, subscription, customer in bookings if is_charged(db, booking, subscription, today)]
     orders = db.execute(select(RegularOrder, Customer).join(Customer, Customer.id == RegularOrder.customer_id)
-                        .where(RegularOrder.service_date == today, RegularOrder.confirmed_at.is_not(None))
+                        .where(RegularOrder.service_date == today, RegularOrder.confirmed_at.is_not(None),
+                               RegularOrder.cancelled_at.is_(None), RegularOrder.refund_approved_at.is_(None))
                         .order_by(RegularOrder.id))
     records.extend(source_detail(db, "order", order, customer, lunch_items) for order, customer in orders)
     forecast = list(db.scalars(select(MealBooking).join(Subscription).where(
         MealBooking.service_date == today + timedelta(days=1), MealBooking.skip_requested_at.is_(None),
-        MealBooking.closed_at.is_(None), Subscription.confirmed_at.is_not(None),
+        MealBooking.closed_at.is_(None), Subscription.confirmed_at.is_not(None), Subscription.refund_approved_at.is_(None),
         ~MealBooking.id.in_(select(CreditEntry.booking_id).where(CreditEntry.delta == 1)))))
     return {"staff": {"full_name": account.full_name}, "today": today, "menu_available": bool(lunch_items),
             "orders": records, "tomorrow_forecast": len(forecast),

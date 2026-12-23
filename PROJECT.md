@@ -52,6 +52,10 @@
 
 - Code style: ESLint checks JavaScript, JSX, React hooks and whitespace. Ruff checks Python source, migrations, scripts and tests. CI runs both before tests; local lint, 32 frontend tests, 28 backend tests (9 PostgreSQL tests reserved for CI), build, Gitleaks, Trivy npm, npm audit and pip check passed. Semgrep returned no report; independent rule review found zero issues. ESLint 9 matches local Node 20.18; upstream support has ended.
 - Dependency review: Pillow 13.0.0 has moderate advisory GHSA-rr9w-vmjp-9cg9 for ImageMath, which the application does not use. No fixed release is available; track the advisory.
+- Final acceptance: customer registration, payment activation, published menu, kitchen, pickup, admin stock/reporting and role isolation verified in disposable PostgreSQL. Regular orders close at lunch end; paid handover remains available. Unpaid orders can be cancelled; paid purchases use exceptional refund requests with administrator approval and manual settlement. Migration 0016 adds cancellation and refund records. Inventory remains optional manual tracking.
+- Refund acceptance: 43 backend tests (including PostgreSQL migration and workflow tests), 34 frontend tests, both linters, build, pip check and governance passed again on 23 Dec 2026. Subscription and regular-order manual refunds, used-credit exclusion and net revenue verified in isolated customer/admin browser flows. Test Mode refund API reachable; processed-refund validation tested with synthetic responses.
+- Migration 0016 was approved and applied locally on 23 Dec 2026 after verifying an ignored PostgreSQL backup. Six core table row counts were preserved. Local refund, eligibility, duplicate receipt, Test Mode proof and revenue checks passed inside a rolled-back synthetic transaction; preview database health returned HTTP 200.
+- Final acceptance pre-push: staged Gitleaks, Semgrep (81 source files, direct index snapshot retry), Trivy npm and npm audit passed. Python OSV checked 38 packages and reported only the documented Pillow advisory; no patched version exists. ENV files and backups are excluded.
 
 ## Key rules
 
@@ -63,10 +67,10 @@
 - Regular food orders use published prices and immutable receipt lines, with independent payment confirmation. Subscription customers choose dine-in, takeaway or free demo tiffin delivery at checkout and may change individual meals through the cutoff. All modes use one credit. Admins enable eligible delivery PIN codes; checkout and daily changes use the saved profile address. Confirmed defaults and saved deliveries retain their address snapshots when a PIN code is disabled.
 - Staff use existing revocable sessions. Only charged eligible dine-in bookings can be verified, including the final charged credit. QR passes are hashed, session-bound and expire within two minutes; QR and manual verification share the same attendance record. Staff verify takeaway by pickup code and record tiffin dispatch, delivery or problems. Delivery problems preserve the recorded debit.
 
-- Stock edits record quantities, thresholds, reasons and administrators; automatic ingredient deductions await recipe rules. Report revenue counts confirmed receipts only. Admins schedule future lunch timings with a preserved schedule history.
+- Stock tracking is optional and manual. Regular food payment and ordering close at lunch end; existing captured payments can be reconciled. Paid refunds require approval and a unique manual receipt or verified processed Razorpay Test Mode refund reference. Subscription refunds require zero used credits; approval suspends fulfillment and settlement releases the plan. Reports deduct recorded sales refunds in the settlement month.
 
 - Customer recovery uses expiring hashed, single-use email tokens. Password changes revoke sessions. Alerts derive from confirmed transactions/ledger and the scheduler.
 
 ## Next
 
-Before deployment: confirm test emails arrived, complete user sign-off, production infrastructure, HTTPS and verified backups. Finalize cancellation/refunds and recipe stock policies. Live payments/webhooks remain pending.
+Before deployment: confirm test email inbox delivery, physical mobile QR scanning and user sign-off; configure production infrastructure, HTTPS and verified backups. Live payments/webhooks remain pending; Razorpay stays in Test Mode for the demo.
