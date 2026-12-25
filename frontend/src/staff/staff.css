@@ -33,8 +33,21 @@
 .staff-account-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .staff-account-form label { display:grid; gap:6px; }
 .staff-account-form input { border:1px solid #c0c9c2; padding:10px; border-radius:8px; min-width:0; font:inherit; }
-.staff-scanner { display:grid; gap:12px; justify-items:start; margin:12px 0; }
+.staff-scanner { display:grid; gap:12px; justify-items:stretch; margin:12px 0; }
+.staff-scanner-controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .staff-camera-button { display:inline-flex; align-items:center; gap:8px; margin:0; }
+.staff-portal .staff-manual-shortcut { margin:0; }
+.staff-scanner-alert { display:flex; align-items:flex-start; gap:10px; padding:12px 14px; border:1px solid #c0c9c2; border-radius:10px; }
+.staff-scanner-alert svg { flex-shrink:0; margin-top:2px; }
+.staff-scanner-alert p { margin:4px 0 0; }
+.staff-scanner-alert .staff-manual-shortcut { margin-top:10px; }
+.staff-scanner-alert.is-duplicate { background:#fff0ce; border-color:#d9caa7; color:#775008; }
+.staff-scanner-alert.is-duplicate p { color:#775008; }
+.staff-scanner-alert.is-error { background:#fae7e2; border-color:#e9bdb4; color:#8b3024; }
+.staff-scanner-alert.is-error p { color:#8b3024; }
+.staff-result .staff-manual-shortcut { margin-top:10px; }
+.staff-methods h2 { scroll-margin-top:16px; }
+.staff-portal .staff-camera-button:focus-visible,.staff-portal .staff-manual-shortcut:focus-visible,.staff-portal .staff-methods-toggle:focus-visible { outline:2px solid #04442f; outline-offset:2px; }
 .staff-camera-preview { width:min(100%, 420px); }
 .staff-camera-preview video { display:block; width:100%; max-height:280px; border-radius:8px; object-fit:contain; background:#191c1b; }
 .staff-qr-input { display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; }
@@ -46,7 +59,7 @@
   .staff-portal button.staff-methods-toggle { display:flex; min-height:44px; margin:0; }
   .staff-methods { display:none; }
   .staff-methods[data-open="true"] { display:grid; }
-  .staff-portal button.staff-camera-button { width:100%; min-height:44px; justify-content:center; }
+  .staff-portal button.staff-camera-button,.staff-portal button.staff-manual-shortcut { width:100%; min-height:44px; justify-content:center; }
 }
 @media(max-width:580px) {
   .staff-main { padding:12px; gap:12px; }
