@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useToast, useToastMessage } from '../feedback/ToastProvider'
 import { Link, NavLink } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, ClipboardCheck, PackageCheck, Utensils } from 'lucide-react'
@@ -7,6 +7,7 @@ import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from '../customer/subscriptionUtils'
 import PortalSidebar from '../PortalSidebar'
 import AttendanceScanner from './AttendanceScanner'
+import { ATTENDANCE_RESULTS, QR_TOKEN_PATTERN } from './qrFeedback'
 import '../customer/customer.css'
 import '../customer/subscriptions.css'
 import './staff.css'
@@ -93,15 +94,6 @@ export function KitchenQueue() {
   </StaffShell>
 }
 
-const results = {
-  verified: ['Eligible & Attendance Verified', 'Dine-in attendance recorded. No extra credit deducted.'],
-  already_verified: ['Already verified', 'Attendance has already been recorded.'],
-  cancelled: ['Cancelled booking', 'This booking was skipped and is ineligible.'],
-  not_found: ['Booking not found', 'Check the booking code, customer identity and meal date.'],
-  ineligible: ['Ineligible booking', 'Only a charged, eligible dine-in meal for today can be verified.'],
-  invalid_qr: ['Invalid or expired QR', 'Ask the customer to generate a new attendance QR, or verify their booking manually.'],
-}
-
 export function AttendanceVerification() {
   const { data, error, setError, handleError, refresh } = usePortalData('/staff/profile', 'staff')
   const { notify } = useToast()
@@ -109,13 +101,27 @@ export function AttendanceVerification() {
   const [busy, setBusy] = useState(false)
   const methodsId = useId()
   const [methodsOpen, setMethodsOpen] = useState(false)
+  const [manualFocusTick, setManualFocusTick] = useState(0)
   const [source, setSource] = useState('camera')
   const verificationLock = useRef(false)
+  const manualHeading = useRef(null)
+
+  useEffect(() => {
+    if (!manualFocusTick || !methodsOpen) return
+    manualHeading.current?.focus({ preventScroll: true })
+    manualHeading.current?.scrollIntoView({ block: 'start' })
+  }, [manualFocusTick, methodsOpen])
+
+  function openManualVerification() {
+    setMethodsOpen(true)
+    setManualFocusTick(count => count + 1)
+  }
 
   function reportResult(response) {
     setResult(response)
-    const [title, detail] = results[response.result]
-    const tone = response.result === 'verified' ? 'success' : response.result === 'already_verified' ? 'info' : 'warning'
+    const [title, detail] = ATTENDANCE_RESULTS[response.result]
+    const tone = response.result === 'verified' ? 'success'
+      : ['already_verified', 'duplicate_scan'].includes(response.result) ? 'info' : 'warning'
     notify(title, tone, detail)
   }
 
@@ -142,13 +148,19 @@ export function AttendanceVerification() {
   }
   function verifyQr(token, method = 'camera') {
     if (verificationLock.current) return
-    if (!/^MNQR-[A-Za-z0-9_-]{43}$/.test(token)) {
+    if (!QR_TOKEN_PATTERN.test(token)) {
       setSource(method)
       setError('')
-      reportResult({ result: 'invalid_qr' })
+      reportResult({ result: 'invalid_qr_format' })
       return
     }
     return verifyRequest('/staff/attendance/qr', { token }, method)
+  }
+  function handleDuplicateScan() {
+    if (verificationLock.current) return
+    setSource('camera')
+    setError('')
+    reportResult({ result: 'duplicate_scan' })
   }
   function submitQr(event) {
     event.preventDefault()
@@ -158,23 +170,28 @@ export function AttendanceVerification() {
     verifyQr(token, 'scanner')
   }
   if (!data) return <Loading title="Meal Attendance Verification" error={error} refresh={refresh} />
+  const showManualShortcut = Boolean(result && ['invalid_qr', 'invalid_qr_format', 'duplicate_scan'].includes(result.result))
   const feedback = <>
     {busy && <p role="status">Verifying attendance…</p>}
     {error && <p className="staff-error">{error}</p>}
-    {result && <section className={'staff-result ' + (result.result === 'verified' ? 'result-success' : result.result === 'already_verified' ? 'result-neutral' : 'result-error')}>
+    {result && <section className={'staff-result ' + (result.result === 'verified' ? 'result-success' : ['already_verified', 'duplicate_scan'].includes(result.result) ? 'result-neutral' : 'result-error')}>
       {result.result === 'verified' ? <CheckCircle2 size={22} /> : <AlertCircle size={22} />}
-      <div><h2>{results[result.result][0]}</h2>{result.customer_name && <p>{result.customer_name} · {result.reference} · {result.plan_name} · {formatDate(result.service_date)}</p>}
-        <p>{results[result.result][1]}</p></div></section>}
+      <div><h2>{ATTENDANCE_RESULTS[result.result][0]}</h2>{result.customer_name && <p>{result.customer_name} · {result.reference} · {result.plan_name} · {formatDate(result.service_date)}</p>}
+        <p>{ATTENDANCE_RESULTS[result.result][1]}</p>
+        {showManualShortcut && source !== 'manual' && <button type="button" className="action-outline staff-manual-shortcut" onClick={openManualVerification}>
+          Use manual verification
+        </button>}
+      </div></section>}
   </>
   return <StaffShell staff={data.staff}><div><h1>Meal Attendance Verification</h1>
     <p>Verify customer meal eligibility at the dining counter. Attendance never deducts another meal credit.</p></div>
     <section className="staff-panel"><h2>Quick QR attendance</h2>
       <p>Scan the customer's attendance QR and confirm their identity in person.</p>
-      <AttendanceScanner onScan={verifyQr} busy={busy} />
+      <AttendanceScanner onScan={verifyQr} onDuplicate={handleDuplicateScan} onUseManual={openManualVerification} busy={busy} />
     </section>
     {source === 'camera' && feedback}
     <button className="staff-methods-toggle action-outline" type="button" aria-expanded={methodsOpen} aria-controls={methodsId}
-      onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? 'Hide other verification methods' : 'Other verification methods'}</button>
+      onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? 'Hide manual verification & external scanner' : 'Manual verification & external scanner'}</button>
     <div className="staff-methods" id={methodsId} data-open={methodsOpen}>
     <section className="staff-panel"><h2>External QR scanner</h2>
       <form className="staff-qr-input" onSubmit={submitQr}>
@@ -183,7 +200,7 @@ export function AttendanceVerification() {
       </form>
     </section>
     {source === 'scanner' && feedback}
-    <section className="staff-panel"><h2>Manual booking verification</h2><form onSubmit={verify} onChange={() => setResult(null)}>
+    <section className="staff-panel"><h2 tabIndex={-1} ref={manualHeading}>Manual booking verification</h2><form onSubmit={verify} onChange={() => setResult(null)}>
       <div className="staff-form-grid">
         <label>Customer name or phone<input name="customer" required maxLength={120} placeholder="Customer name or mobile" disabled={busy} /></label>
         <label>Booking code<input name="booking_code" required placeholder="MN-123" pattern="[Mm][Nn]-[1-9][0-9]{0,9}" disabled={busy} /></label>
