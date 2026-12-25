@@ -304,7 +304,7 @@ def order_lines(db, order):
              "unit_price_rupees": row.unit_price_rupees} for row in rows]
 
 
-def describe_order(db, order):
+def order_payment_status(order):
     status = "paid" if order.confirmed_at else "pending"
     if order.cancelled_at:
         status = "review" if order.confirmed_at else "cancelled"
@@ -312,9 +312,13 @@ def describe_order(db, order):
         status = "refunded"
     elif order.refund_approved_at:
         status = "refund_pending"
+    return status
+
+
+def describe_order(db, order):
     return {"id": order.id, "service_date": order.service_date, "created_at": order.created_at,
             "total_rupees": order.total_rupees, "payment_method": order.payment_method,
-            "payment_status": status,
+            "payment_status": order_payment_status(order),
             "confirmed_at": order.confirmed_at, "fulfillment": order.fulfillment,
             "instructions": order.instructions, "lines": order_lines(db, order)}
 

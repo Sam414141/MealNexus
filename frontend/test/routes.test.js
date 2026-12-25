@@ -38,7 +38,7 @@ for (const [path, heading] of [
   ['/customer/menu', 'Today&#x27;s Daily Menu'],
   ['/customer/orders', 'Regular Food Order &amp; Cart'],
   ['/customer/history', 'Meal &amp; Order History'],
-  ['/customer/refunds', 'Refund requests'],
+  ['/customer/purchase-history', 'Purchase History'],
   ['/customer/checkout/standard', 'Subscription Checkout'],
   ['/admin/payments', 'Counter payments'],
   ['/admin/scheduling', 'Scheduling &amp; Credit Review'],

@@ -56,6 +56,7 @@
 - Refund acceptance: 43 backend tests (including PostgreSQL migration and workflow tests), 34 frontend tests, both linters, build, pip check and governance passed again on 23 Dec 2026. Subscription and regular-order manual refunds, used-credit exclusion and net revenue verified in isolated customer/admin browser flows. Test Mode refund API reachable; processed-refund validation tested with synthetic responses.
 - Migration 0016 was approved and applied locally on 23 Dec 2026 after verifying an ignored PostgreSQL backup. Six core table row counts were preserved. Local refund, eligibility, duplicate receipt, Test Mode proof and revenue checks passed inside a rolled-back synthetic transaction; preview database health returned HTTP 200.
 - Final acceptance pre-push: staged Gitleaks, Semgrep (81 source files, direct index snapshot retry), Trivy npm and npm audit passed. Python OSV checked 38 packages and reported only the documented Pillow advisory; no patched version exists. ENV files and backups are excluded.
+- Customer Purchase History lists food orders and subscription payments, with refund requests and admin decisions on the related purchase. Linked checkout records appear once. Browser checks passed at 320, 768 and 1366 px, including request, admin approval, settlement and receipt.
 
 ## Key rules
 
