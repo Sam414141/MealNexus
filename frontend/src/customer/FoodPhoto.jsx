@@ -6,7 +6,7 @@ export function foodPhotoUrl(photoId) {
   return photoId ? api.getUri({ url: '/menu/photos/' + photoId }) : ''
 }
 
-export default function FoodPhoto({ source, className = '', iconSize = 32 }) {
+export default function FoodPhoto({ source, className = '', iconSize = 32, onOrientation }) {
   const [failed, setFailed] = useState('')
   const [portrait, setPortrait] = useState('')
   const hasPhoto = Boolean(source && source !== failed)
@@ -19,13 +19,20 @@ export default function FoodPhoto({ source, className = '', iconSize = 32 }) {
 
   function handleLoad(event) {
     const { naturalWidth, naturalHeight } = event.currentTarget
-    if (naturalHeight > naturalWidth) setPortrait(source)
+    const orientation = naturalHeight > naturalWidth ? 'portrait' : naturalWidth > naturalHeight ? 'landscape' : 'square'
+    if (orientation === 'portrait') setPortrait(source)
     else if (portrait === source) setPortrait('')
+    onOrientation?.(source, orientation)
+  }
+
+  function handleError() {
+    setFailed(source)
+    onOrientation?.(source, 'error')
   }
 
   return <div className={classes}>
     {hasPhoto
-      ? <img src={source} alt="" loading="lazy" onLoad={handleLoad} onError={() => setFailed(source)} />
+      ? <img src={source} alt="" loading="lazy" onLoad={handleLoad} onError={handleError} />
       : <Utensils aria-hidden="true" size={iconSize} />}
   </div>
 }

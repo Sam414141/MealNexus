@@ -1,10 +1,11 @@
 import ResponsiveTable from '../ResponsiveTable'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useToastMessage } from '../feedback/ToastProvider'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from '../customer/subscriptionUtils'
 import AdminSidebar from './AdminSidebar'
+import DishPhotoPreview from './DishPhotoPreview'
 import FoodPhoto, { foodPhotoUrl } from '../customer/FoodPhoto'
 import '../customer/customer.css'
 import '../customer/subscriptions.css'
@@ -23,9 +24,16 @@ export function MenuAdmin() {
   const [busy, setBusy] = useState(false)
   const [photoData, setPhotoData] = useState(undefined)
   const [photoPreview, setPhotoPreview] = useState('')
+  const [savedPhotoUrl, setSavedPhotoUrl] = useState('')
   const [readingPhoto, setReadingPhoto] = useState(false)
+  const photoInputRef = useRef(null)
   const showNotice = useToastMessage()
   const serviceDate = data?.service_date || date
+  const photoStatus = typeof photoData === 'string'
+    ? (savedPhotoUrl ? 'replaced' : 'new')
+    : photoData === null
+      ? (savedPhotoUrl ? 'removed' : 'empty')
+      : (savedPhotoUrl ? 'saved' : 'empty')
 
   useEffect(() => {
     if (data) {
@@ -35,12 +43,30 @@ export function MenuAdmin() {
   }, [serviceDate, data?.published])
 
   function edit(item) {
+    const existingUrl = foodPhotoUrl(item?.photo_id)
     setEditing(item?.id || 'new')
     setDraft(item ? { name: item.name, description: item.description, category: item.category,
       price_rupees: String(item.price_rupees), subscription_lunch: item.subscription_lunch } : blankItem)
     setPhotoData(undefined)
-    setPhotoPreview(foodPhotoUrl(item?.photo_id))
+    setSavedPhotoUrl(existingUrl)
+    setPhotoPreview(existingUrl)
     setError('')
+  }
+
+  function removePhoto() {
+    setPhotoData(savedPhotoUrl ? null : undefined)
+    setPhotoPreview('')
+    setError('')
+  }
+
+  function restoreSavedPhoto() {
+    setPhotoData(undefined)
+    setPhotoPreview(savedPhotoUrl)
+    setError('')
+  }
+
+  function chooseNewPhoto() {
+    photoInputRef.current?.click()
   }
 
   function choosePhoto(event) {
@@ -120,13 +146,20 @@ export function MenuAdmin() {
           <label>Price (₹)<input type="number" min={1} max={10000} required value={draft.price_rupees} onChange={e => setDraft({ ...draft, price_rupees: e.target.value })} /></label>
           <label>Description<textarea maxLength={300} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} /></label>
           <div className="food-photo-editor">
-            <label>Dish photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || readingPhoto} onChange={choosePhoto} /></label>
+            <label>Dish photo (optional)<input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || readingPhoto} onChange={choosePhoto} /></label>
             <small>JPEG, PNG or WebP · up to 2 MB</small>
-            {photoPreview && <div className="food-photo-preview">
-              <FoodPhoto source={photoPreview} className="food-editor-photo" />
-              <button type="button" className="action-outline" disabled={busy || readingPhoto}
-                onClick={() => { setPhotoData(null); setPhotoPreview('') }}>Remove photo</button>
-            </div>}
+            <DishPhotoPreview
+              source={photoPreview}
+              name={draft.name}
+              category={draft.category}
+              priceRupees={draft.price_rupees}
+              subscriptionLunch={draft.subscription_lunch}
+              status={photoStatus}
+              busy={busy || readingPhoto}
+              onReplace={chooseNewPhoto}
+              onRemove={photoPreview ? removePhoto : undefined}
+              onUndo={savedPhotoUrl && photoData !== undefined ? restoreSavedPhoto : undefined}
+            />
           </div>
           <label className="food-checkbox"><input type="checkbox" checked={draft.subscription_lunch} onChange={e => setDraft({ ...draft, subscription_lunch: e.target.checked })} />Subscription lunch item</label>
           <div className="food-editor-actions"><button type="button" className="action-outline" disabled={busy || readingPhoto} onClick={() => setEditing(null)}>Cancel</button>

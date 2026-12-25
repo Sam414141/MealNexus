@@ -42,6 +42,25 @@
 .food-photo-editor { grid-column:1/-1; }
 .food-photo-editor small { margin-top:6px; }
 .food-photo-preview { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:10px; }
+.dish-preview-panel { margin-top:12px; padding:14px; border:1px solid #c0c9c2; border-radius:10px; background:#f8faf7; display:grid; gap:12px; }
+.dish-preview-head { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; }
+.dish-preview-head p { margin:4px 0 0; font-size:13px; }
+.dish-preview-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
+.dish-crop-card { margin:0; display:grid; gap:6px; min-width:0; }
+.dish-crop-card figcaption { font-size:12px; font-weight:600; color:#404943; }
+.dish-crop-sample { border:1px solid #c0c9c2; border-radius:10px; background:white; overflow:hidden; }
+.dish-crop-desktop { width:100%; aspect-ratio:16/10; max-height:none; }
+.dish-crop-mobile { width:100%; aspect-ratio:4/3; max-height:none; border:1px solid #c0c9c2; border-radius:10px; }
+.dish-crop-meta { padding:10px 12px; display:grid; gap:3px; }
+.dish-crop-meta small { color:#404943; }
+.dish-crop-meta b { font:400 16px/1.25 Alata,sans-serif; overflow-wrap:anywhere; }
+.dish-crop-meta span { font-size:13px; font-weight:600; color:#04442f; }
+.dish-crop-hint { margin:0; font-size:12px; color:#404943; }
+.dish-framing-note { margin:0; padding:8px 10px; border-radius:8px; background:#e6f1f8; color:#244c66; font-size:12px; }
+.dish-framing-note.is-error { background:#fbe9e6; color:#8c3d21; }
+.dish-preview-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.portal .dish-preview-actions button { margin:0; gap:6px; display:inline-flex; align-items:center; }
+.portal .dish-photo-remove { color:#8c3d21; border-color:#d6b9ad; }
 .food-editor-photo { width:min(100%, 220px); aspect-ratio:4/3; max-height:none; border-radius:8px; }
 .food-catalog-dish { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .food-catalog-photo { width:44px; height:44px; aspect-ratio:1/1; max-height:none; flex:none; border-radius:6px; }
@@ -64,6 +83,9 @@
 @media(max-width:850px) { .food-order-layout { grid-template-columns:1fr; } .food-heading-actions { justify-items:start; } }
 @media(max-width:850px) {
   .food-visual { aspect-ratio:4/3; max-height:240px; }
+  .dish-preview-panel .dish-crop-desktop { aspect-ratio:16/10; max-height:none; }
+  .dish-preview-panel .dish-crop-mobile { aspect-ratio:4/3; max-height:none; }
+  .portal .dish-preview-actions button { min-height:44px; }
   .food-portal.has-cart-bar { padding-bottom:calc(100px + env(safe-area-inset-bottom, 0px)); }
   .food-cart-bar { position:fixed; z-index:10; bottom:0; left:0; right:0; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background:white; border-top:1px solid #c0c9c2; }
   .food-cart-bar strong { display:block; font-size:22px; color:#04442f; }
@@ -72,9 +94,12 @@
   .food-cart h2 { scroll-margin-top:12px; }
 }
 @media(max-width:540px) {
-  .food-grid,.food-order-layout .food-grid,.food-editor,.meal-detail-stats { grid-template-columns:1fr; }
+  .food-grid,.food-order-layout .food-grid,.food-editor,.meal-detail-stats,.dish-preview-grid { grid-template-columns:1fr; }
   .food-visual { aspect-ratio:4/3; max-height:280px; }
   .food-visual.food-photo-missing { aspect-ratio:auto; height:112px; }
+  .dish-preview-panel .dish-crop-desktop { aspect-ratio:16/10; max-height:none; }
+  .dish-preview-panel .dish-crop-mobile { aspect-ratio:4/3; max-height:none; }
+  .dish-preview-panel .dish-crop-desktop.food-photo-missing,.dish-preview-panel .dish-crop-mobile.food-photo-missing { aspect-ratio:auto; height:112px; }
   .food-side-photo { max-height:210px; }
   .food-side-photo.food-photo-missing { aspect-ratio:auto; height:88px; }
   .food-search { min-width:0; width:100%; }
