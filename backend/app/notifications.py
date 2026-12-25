@@ -36,7 +36,7 @@ def existing_keys(db, customer_id):
     return set(db.scalars(select(Notification.event_key).where(Notification.customer_id == customer_id)))
 
 
-def emit(db, customer_id, key, kind, title, message, occurred_at, known=None):
+def emit(db, customer_id, key, kind, title, message, occurred_at, known=None, *, email=True):
     if known is not None and key in known:
         return
     insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
@@ -44,7 +44,7 @@ def emit(db, customer_id, key, kind, title, message, occurred_at, known=None):
     notification_id = db.scalar(insert(Notification).values(
         customer_id=customer_id, event_key=key, kind=kind, title=title, message=message, created_at=occurred_at)
         .on_conflict_do_nothing(index_elements=["customer_id", "event_key"]).returning(Notification.id))
-    if notification_id is not None:
+    if notification_id is not None and email:
         from .email_notifications import enqueue_notification
         enqueue_notification(db, notification_id, customer_id, occurred_at)
     if known is not None:
@@ -105,9 +105,25 @@ def subscription_payment_notice(db, row, known=None):
 
 
 def skip_notice(db, subscription, booking, known=None):
-    emit(db, subscription.customer_id, f"booking:{booking.id}:skip", "skip", "On-time cancellation confirmed",
+    requested_at = aware(booking.skip_requested_at).astimezone(timezone.utc)
+    key = f"booking:{booking.id}:skip"
+    first_notice_at = None
+    if known is None or key in known:
+        first_notice_at = db.scalar(select(Notification.created_at).where(
+            Notification.customer_id == subscription.customer_id, Notification.event_key == key))
+    if first_notice_at is not None:
+        if aware(first_notice_at) == requested_at:
+            return
+        key = f"{key}:{requested_at.isoformat()}"
+    emit(db, subscription.customer_id, key, "skip", "On-time cancellation confirmed",
          f"Lunch on {booking.service_date:%d %b %Y} skipped. Eligible skips preserve credits and keep plan expiry.",
-         booking.skip_requested_at, known)
+         requested_at, known, email=first_notice_at is None)
+
+
+def skip_restored_notice(db, subscription, booking, now):
+    requested_at = aware(booking.skip_requested_at).astimezone(timezone.utc)
+    emit(db, subscription.customer_id, f"booking:{booking.id}:undo-skip:{requested_at.isoformat()}",
+         "skip", "Lunch skip undone", f"Lunch on {booking.service_date:%d %b %Y} is back on your meal calendar.", now, email=False)
 
 
 def credit_notice(db, subscription, booking, entry, known=None):

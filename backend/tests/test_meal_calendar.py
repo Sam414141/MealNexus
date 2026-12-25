@@ -54,6 +54,10 @@ def test_calendar_skips_ledger_and_authorization(db_engine, monkeypatch):
                 "starts_on": start.isoformat(), "ends_on": (end or start).isoformat(),
             })
 
+        def undo(day, client=buyer):
+            return client.post(f"/api/customer/calendar/{subscription_id}/skip/undo",
+                               json={"service_date": day.isoformat()})
+
         tick()
         assert calendar()["remaining_credits"] == 2
         assert calendar()["days"][0]["status"] == "scheduled"
@@ -64,12 +68,41 @@ def test_calendar_skips_ledger_and_authorization(db_engine, monkeypatch):
         assert buyer.get("/api/admin/scheduling").status_code == 403
         assert skip(today, today + timedelta(days=20)).status_code == 422
 
+        assert skip(today).json() == {"skipped": 1}
+        tick()
+        planned = calendar()["days"]
+        assert planned[0]["can_undo_skip"] and planned[2]["status"] == "scheduled"
+        assert undo(today, client=outsider).status_code == 404
+        assert undo(today, client=admin).status_code == 403
+        assert undo(today - timedelta(days=1)).status_code == 422
+        assert undo(today).json() == {"restored": True}
+        assert undo(today).json() == {"restored": False}
+        restored = calendar()
+        assert restored["remaining_credits"] == 2
+        assert restored["days"][0]["status"] == "scheduled" and not restored["days"][0]["skip_requested_at"]
+        assert restored["days"][2]["status"] == "available"
+        assert buyer.get("/api/customer/dashboard").json()["next_meal"]["date"] == today.isoformat()
+        later = today + timedelta(days=4)
+        assert skip(later).json() == {"skipped": 1}
+        assert undo(later).json() == {"restored": True}
+        assert calendar()["days"][4]["status"] == "available"
+
         # Skips through the exact cutoff preserve credits, even beyond the rolling window.
         clock[0] = cutoff
         tick()
         assert skip(today).json()["skipped"] == 1
         assert skip(today).json()["skipped"] == 0
+        assert undo(today).status_code == 409
+        assert not calendar()["days"][0]["can_undo_skip"]
         assert skip(today + timedelta(days=8), today + timedelta(days=9)).json()["skipped"] == 2
+        assert undo(today + timedelta(days=8)).json() == {"restored": True}
+        days = calendar()["days"]
+        assert days[8]["status"] == "available" and days[8]["booking_reference"] is None
+        assert days[9]["status"] == "skipped" and days[9]["can_undo_skip"]
+        notices = buyer.get("/api/customer/notifications").json()["notifications"]
+        today_notices = [row["title"] for row in notices if row["kind"] == "skip" and f"{today:%d %b %Y}" in row["message"]]
+        assert today_notices.count("On-time cancellation confirmed") == 2
+        assert today_notices.count("Lunch skip undone") == 1
         clock[0] += timedelta(seconds=1)
         tick()
         assert calendar()["days"][0]["status"] == "skipped"

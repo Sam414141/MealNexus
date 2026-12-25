@@ -85,26 +85,36 @@ export default function MealCalendar() {
     if (rangeValid && !busy) skipDialog.current.showModal()
   }
 
-  async function submitSkip(event) {
-    event.preventDefault()
-    skipDialog.current.close()
-    if (!rangeValid || busy) return
+  async function saveSkipChange(action, payload, notice) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
-      const { data: result } = await api.post('/customer/calendar/' + plan.id + '/skip', {
-        starts_on: selected, ends_on: rangeEnd,
-      })
-      showNotice(result.skipped ? 'Skip recorded. Your eligible credits are preserved.' : 'This skip is already recorded.')
-      setRevision(value => value + 1)
+      const { data: result } = await api.post(`/customer/calendar/${plan.id}/${action}`, payload)
+      showNotice(notice(result))
     } catch (err) {
       if (err.response?.status === 401) navigate('/signin', { replace: true })
       else if (err.response?.status === 403) redirectForbidden(navigate)
       else setError(authError(err))
-      setRevision(value => value + 1)
     } finally {
+      setRevision(value => value + 1)
       setBusy(false)
     }
+  }
+
+  function submitSkip(event) {
+    event.preventDefault()
+    skipDialog.current.close()
+    if (!rangeValid) return
+    return saveSkipChange('skip', { starts_on: selected, ends_on: rangeEnd }, result =>
+      result.skipped ? 'Skip recorded. Your eligible credits are preserved.' : 'This skip is already recorded.')
+  }
+
+  function undoSkip(event) {
+    event.preventDefault()
+    if (!chosen?.can_undo_skip) return
+    return saveSkipChange('skip/undo', { service_date: selected }, result =>
+      result.restored ? 'Skip undone. Lunch is back on your meal calendar.' : 'This skip has already been undone.')
   }
 
   if (!data) return <main className="portal-loading"><h1>Meal Calendar</h1>
@@ -184,6 +194,9 @@ export default function MealCalendar() {
                   disabled={!chosen.can_skip || busy} onChange={event => setRangeEnd(event.target.value)} required />
                 <button className="action-primary" disabled={!rangeValid || busy}>
                   {busy ? 'Recording…' : 'Review skip'}</button>
+              </form> : chosen.can_undo_skip ? <form onSubmit={undoSkip}>
+                <h2>Skipped lunch</h2><p>Undo this skip before {timeLabel(chosen.cutoff_at)}.</p>
+                <button className="action-outline" disabled={busy}>{busy ? 'Restoring…' : 'Undo skip'}</button>
               </form> : <p className="calendar-skip-status">{chosen.status === 'skipped' ? 'Skip already recorded.' : 'This date is unavailable for skipping.'}</p>}
             </>}
             {error && <p className="checkout-error">{error}</p>}

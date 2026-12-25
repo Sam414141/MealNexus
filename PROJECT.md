@@ -61,6 +61,7 @@
 - Mobile cart controls (feature/mobile-cart-controls): added 44px tablet and 48px phone quantity controls, per-line subtotals, and a stacked sticky cart that scrolls to checkout or submits it when visible. The merged cart and photo-preview layout passed Chrome checks at 390, 768 and 1280 px. All 48 frontend tests, ESLint, Vite build and governance passed.
 - Mobile checkout follow-up: long carts now show Review checkout until the order button is visible above the sticky bar. Verified quantity changes, counter checkout and the admin photo workflow in Chrome with synthetic data.
 - The meal calendar confirms the selected lunch or date range before recording a skip. Chrome checks verified confirmation, Cancel, and Escape.
+- Customers can undo an individual skip before its meal cutoff. If remaining credits are already reserved, an earlier restored lunch takes priority over a later provisional booking. The credit ledger settles at the normal cutoff.
 
 ## Key rules
 
