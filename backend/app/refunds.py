@@ -10,11 +10,13 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .accounts import Customer, allow_write, database_session
 from .database import Base
-from .food import RegularOrder
-from .meals import CreditEntry, MealBooking
+from .food import RegularOrder, order_payment_status
+from .meals import CreditEntry, MealBooking, aware
 from .notifications import emit
 from .staff import KitchenTask, MealAttendance
-from .subscriptions import Subscription, SubscriptionPaymentRequest, admin_account, customer_account, lock_customer
+from .subscriptions import (Subscription, SubscriptionPaymentRequest, admin_account, customer_account,
+                            describe, describe_request, local_today, lock_customer)
+from .timings import IST
 from . import razorpay_gateway as gateway
 
 router = APIRouter(prefix="/api")
@@ -115,14 +117,56 @@ def eligible_refund(db, source, record):
             (source != "subscription" or unused_subscription(db, record.id)))
 
 
+def review_details(review):
+    return {"id": review.id, "status": review.status, "reason": review.reason,
+            "requested_at": review.requested_at, "reviewed_at": review.reviewed_at,
+            "decision_reason": review.decision_reason, "amount_rupees": review.amount_rupees,
+            "settled_at": review.settled_at, "refund_reference": review.refund_reference}
+
+
 def describe_review(db, review):
     source, model, reference_id = request_source(review)
     record = db.get(model, reference_id)
-    return dict(payment_info(source, record), id=review.id, status=review.status, reason=review.reason,
-                requested_at=review.requested_at, reviewed_at=review.reviewed_at,
-                decision_reason=review.decision_reason, amount_rupees=review.amount_rupees,
-                settled_at=review.settled_at, refund_reference=review.refund_reference,
+    return dict(payment_info(source, record), **review_details(review),
                 can_approve=review.status == "pending" and eligible_refund(db, source, record))
+
+
+@router.get("/customer/purchase-history")
+def customer_purchase_history(account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
+    today = local_today()
+    reviews = {}
+    for review in db.scalars(select(RefundRequest).where(RefundRequest.customer_id == account.id)):
+        source, _, reference_id = request_source(review)
+        reviews[source, reference_id] = review
+
+    purchases = []
+    for source, (model, _, _) in SOURCES.items():
+        rows = select(model).where(model.customer_id == account.id)
+        if source == "payment_request":
+            rows = rows.where(model.subscription_id.is_(None))
+        for record in db.scalars(rows):
+            plan_status = None
+            if source == "order":
+                status = order_payment_status(record)
+                recorded_at = record.created_at
+            elif source == "subscription":
+                plan_status = describe(record, today)["status"]
+                status = "refunded" if plan_status == "refunded" else "paid"
+                recorded_at = record.confirmed_at
+            else:
+                status = describe_request(record, today, db)["status"]
+                recorded_at = record.paid_at
+
+            review = reviews.get((source, record.id))
+            purchases.append(dict(payment_info(source, record),
+                date=aware(recorded_at).astimezone(IST).date() if recorded_at else record.starts_on,
+                payment_status="paid" if status == "refund_pending" else status,
+                plan_status=plan_status if plan_status in {"active", "scheduled", "expired"} else None,
+                refund=review_details(review) if review else None,
+                can_request_refund=review is None and eligible_refund(db, source, record)))
+
+    purchases.sort(key=lambda item: (item["date"], item["reference_id"]), reverse=True)
+    return {"customer": {"id": account.id, "full_name": account.full_name}, "purchases": purchases}
 
 
 @router.get("/customer/refunds")
@@ -204,7 +248,7 @@ def review_refund(review_id: int, data: RefundDecision, account: Customer = Depe
     review.reviewed_at, review.reviewed_by, review.decision_reason = now, account.id, data.reason
     title = "Refund approved · awaiting manual settlement" if data.decision == "approved" else "Refund request rejected"
     emit(db, review.customer_id, f"refund:{review.id}:{data.decision}", "order", title,
-         "View the decision in Refund requests.", now)
+         "View the decision in Purchase History.", now)
     db.commit()
     return describe_review(db, review)
 

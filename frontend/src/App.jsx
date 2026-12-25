@@ -4,7 +4,7 @@ import PasswordRecovery from './signin/PasswordRecovery'
 import EmailVerification from './signin/EmailVerification'
 import Profile, { AccountSecurity } from './customer/Profile'
 import Notifications from './customer/Notifications'
-import Refunds from './customer/Refunds'
+import PurchaseHistory from './customer/PurchaseHistory'
 import Register from './customer/Register'
 import Dashboard from './customer/Dashboard'
 import AdminDashboard from './admin/AdminDashboard'
@@ -46,7 +46,8 @@ export default function App() {
     <Route path="/customer/menu" element={<FoodMenu key="menu" />} />
     <Route path="/customer/orders" element={<FoodMenu key="orders" ordering />} />
     <Route path="/customer/history" element={<MealHistory />} />
-    <Route path="/customer/refunds" element={<Refunds />} />
+    <Route path="/customer/purchase-history" element={<PurchaseHistory />} />
+    <Route path="/customer/refunds" element={<Navigate to="/customer/purchase-history" replace />} />
     <Route path="/customer/checkout/:planKey" element={<SubscriptionCheckout />} />
     <Route path="/admin/dashboard" element={<AdminDashboard />} />
     <Route path="/admin/payments" element={<CounterPayments />} />

@@ -62,7 +62,7 @@ export default function MealPlans() {
             Your <b>{active.plan_name}</b> is active for {active.credits} lunch credits and expires on <b>{formatDate(active.ends_on)}</b>.
             You can purchase another plan after it expires.
           </> : 'Choose a meal plan to get started.'}</p>
-          {active && (active.status === 'refund_pending' ? <Link to="/customer/refunds">View refund request</Link> : <Link to="/customer/dashboard">View active plan</Link>)}
+          {active && (active.status === 'refund_pending' ? <Link to="/customer/purchase-history">View purchase history</Link> : <Link to="/customer/dashboard">View active plan</Link>)}
         </div>
         <div className="plan-grid">
           {Object.entries(data.plans).map(([key, plan]) => (

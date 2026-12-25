@@ -139,7 +139,7 @@ export default function SubscriptionCheckout() {
       </header>
       <main className="checkout-main">
         {!data ? <p role="status">{error || 'Loading plan…'}</p> : active
-          ? active.status === 'refund_pending' ? <p>Your subscription is on refund hold. <Link to="/customer/refunds">View refund request</Link></p>
+          ? active.status === 'refund_pending' ? <p>Your subscription is on refund hold. <Link to="/customer/purchase-history">View purchase history</Link></p>
             : <p>You already have an active subscription through {formatDate(active.ends_on)}. You can purchase another after it expires. <Link to="/customer/dashboard">View active plan</Link></p> : plan
           ? <CheckoutForm key={planKey} data={data} planKey={planKey} plan={plan} />
           : <p>This meal plan is unavailable. <Link to="/customer/plans">View meal plans</Link></p>}
