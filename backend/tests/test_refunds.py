@@ -8,7 +8,7 @@ from app import meals, razorpay_gateway as gateway
 from app.accounts import Customer
 from app.food import RegularOrder
 from app.meals import CreditEntry, MealBooking, make_booking
-from app.subscriptions import Subscription, local_today
+from app.subscriptions import Subscription, SubscriptionPaymentRequest, local_today
 from test_admin_controls import admin_fixture, client
 
 
@@ -24,16 +24,43 @@ def test_refund_request_ownership(db_engine):
                         "fulfillment": "takeaway", "instructions": "", "total_rupees": 100, "payment_method": "counter"}
         paid = RegularOrder(customer_id=customer_id, **order_fields, confirmed_at=now)
         pending = RegularOrder(customer_id=customer_id, **dict(order_fields, request_id=str(uuid4())))
+        cancelled = RegularOrder(customer_id=customer_id, **dict(order_fields, request_id=str(uuid4())), cancelled_at=now)
         foreign = RegularOrder(customer_id=stranger.id, **dict(order_fields, request_id=str(uuid4())), confirmed_at=now)
         subscription = Subscription(customer_id=customer_id, plan_name="Fixture plan", price_rupees=1350, credits=15,
                                     starts_on=today + timedelta(days=1), ends_on=today + timedelta(days=20), confirmed_at=now)
-        db.add_all((paid, pending, foreign, subscription))
+        db.add_all((paid, pending, cancelled, foreign, subscription))
+        db.flush()
+        plan_fields = {"customer_id": customer_id, "plan_name": "Fixture plan", "price_rupees": 1350,
+                       "credits": 15, "ends_on": subscription.ends_on, "payment_method": "counter"}
+        linked = SubscriptionPaymentRequest(**plan_fields, starts_on=subscription.starts_on,
+                                            paid_at=now, subscription_id=subscription.id)
+        checkout = SubscriptionPaymentRequest(**plan_fields, starts_on=today)
+        closed = SubscriptionPaymentRequest(**plan_fields, starts_on=today - timedelta(days=1))
+        captured = SubscriptionPaymentRequest(**plan_fields, starts_on=today, paid_at=now)
+        db.add_all((linked, checkout, closed, captured))
         db.commit()
-        paid_id, pending_id, foreign_id, subscription_id = paid.id, pending.id, foreign.id, subscription.id
+        paid_id, pending_id, cancelled_id, foreign_id = paid.id, pending.id, cancelled.id, foreign.id
+        subscription_id, checkout_id, closed_id, captured_id = subscription.id, checkout.id, closed.id, captured.id
     with client("customer") as buyer, client("admin") as admin, client("staff") as worker:
+        history_path = "/api/customer/purchase-history"
+        response = buyer.get(history_path)
+        assert response.status_code == 200
+        assert worker.get(history_path).status_code == 403
+        assert admin.get(history_path).status_code == 403
+        history = response.json()["purchases"]
+        assert [row["date"] for row in history] == sorted((row["date"] for row in history), reverse=True)
+        assert {(row["source"], row["reference_id"]): (row["payment_status"], row["can_request_refund"]) for row in history} == {
+            ("order", paid_id): ("paid", True),
+            ("order", pending_id): ("pending", False),
+            ("order", cancelled_id): ("cancelled", False),
+            ("subscription", subscription_id): ("paid", True),
+            ("payment_request", checkout_id): ("pending_payment", False),
+            ("payment_request", closed_id): ("payment_window_closed", False),
+            ("payment_request", captured_id): ("payment_review", True),
+        }
         payments = buyer.get("/api/customer/refunds").json()["payments"]
         assert {(item["source"], item["reference_id"]) for item in payments} == {
-            ("order", paid_id), ("subscription", subscription_id)}
+            ("order", paid_id), ("subscription", subscription_id), ("payment_request", captured_id)}
         body = {"source": "order", "reference_id": paid_id, "reason": "Synthetic exceptional request"}
         assert worker.post("/api/customer/refunds", json=body).status_code == 403
         assert buyer.get("/api/admin/refunds").status_code == 403
@@ -46,6 +73,8 @@ def test_refund_request_ownership(db_engine):
         assert buyer.post("/api/customer/refunds", json=body).json()["id"] == review["id"]
         assert len(admin.get("/api/admin/refunds").json()["requests"]) == 1
         assert buyer.get("/api/customer/refunds").json()["requests"][0]["id"] == review["id"]
+        purchase = next(row for row in buyer.get(history_path).json()["purchases"] if row["reference"] == f"ORD-{paid_id}")
+        assert purchase["refund"]["id"] == review["id"] and not purchase["can_request_refund"]
         with Session(db_engine) as db:
             assert db.scalar(select(RegularOrder.confirmed_at).where(RegularOrder.id == paid_id)) is not None
 
@@ -95,6 +124,9 @@ def test_admin_manual_refund_workflow(db_engine, monkeypatch):
                           "reason": "Already used"}).status_code == 409
         assert used_id not in [row["reference_id"] for row in buyer.get("/api/customer/refunds").json()["payments"]
                                if row["source"] == "subscription"]
+        used_purchase = next(row for row in buyer.get("/api/customer/purchase-history").json()["purchases"]
+                             if row["reference"] == f"SUB-{used_id}")
+        assert used_purchase["plan_status"] == "expired" and not used_purchase["can_request_refund"]
         order_review = request("order", order_id)
         online_review = request("order", online_id)
         plan_review = request("subscription", sub_id)
@@ -105,6 +137,9 @@ def test_admin_manual_refund_workflow(db_engine, monkeypatch):
         for review_id in (order_review, online_review, plan_review):
             assert admin.post(f"/api/admin/refunds/{review_id}/review", json=decision).json()["status"] == "approved"
             assert admin.post(f"/api/admin/refunds/{review_id}/review", json=decision).json()["status"] == "approved"
+        approved = next(row for row in buyer.get("/api/customer/purchase-history").json()["purchases"]
+                        if row["reference"] == f"ORD-{order_id}")
+        assert approved["payment_status"] == "paid" and approved["refund"]["status"] == "approved"
         assert worker.post(f"/api/staff/kitchen/order/{order_id}", json={"status": "preparing"}).status_code == 409
         assert not any(row["id"] == order_id and row["kind"] == "order" for row in worker.get("/api/staff/queue").json()["orders"])
         assert buyer.get("/api/customer/dashboard").json()["subscription"] is None
@@ -135,6 +170,9 @@ def test_admin_manual_refund_workflow(db_engine, monkeypatch):
         assert report["sales_refunds"] == 1550 and report["gross_receipts"] == 1650 and report["total_revenue"] == 100
         assert {row["payment_status"] for row in buyer.get("/api/customer/history").json()["orders"]} == {"refunded"}
         assert next(row for row in buyer.get("/api/customer/plans").json()["subscriptions"] if row["id"] == sub_id)["status"] == "refunded"
+        settled = next(row for row in buyer.get("/api/customer/purchase-history").json()["purchases"]
+                       if row["reference"] == f"ORD-{order_id}")
+        assert settled["payment_status"] == "refunded" and settled["refund"]["refund_reference"] == "CASH-REFUND-1"
 
 
 def test_subscription_refund_rechecks_credit_usage(db_engine):
@@ -160,5 +198,7 @@ def test_subscription_refund_rechecks_credit_usage(db_engine):
         assert admin.post(f"/api/admin/refunds/{review_id}/review", json={"decision": "approved", "reason": "Fixture"}).status_code == 409
         rejected = admin.post(f"/api/admin/refunds/{review_id}/review", json={"decision": "rejected", "reason": "Credit used"})
         assert rejected.json()["status"] == "rejected"
+        purchase = buyer.get("/api/customer/purchase-history").json()["purchases"][0]
+        assert purchase["refund"]["decision_reason"] == "Credit used" and not purchase["can_request_refund"]
         assert admin.post(f"/api/admin/refunds/{review_id}/settle", json={"reference": "NO-REFUND"}).status_code == 409
         assert buyer.get("/api/customer/dashboard").json()["subscription"]["remaining_credits"] == 14
