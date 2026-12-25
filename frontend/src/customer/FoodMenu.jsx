@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Info, Search, ShoppingBag } from 'lucide-react'
 import { api } from '../api/client'
@@ -38,8 +38,11 @@ export default function FoodMenu({ ordering = false }) {
   const [fulfillment, setFulfillment] = useState('dine_in')
   const [instructions, setInstructions] = useState('')
   const [busy, setBusy] = useState(false)
+  const [cartInView, setCartInView] = useState(false)
   const requestId = useRef(null)
   const cartHeading = useRef(null)
+  const cartSection = useRef(null)
+  const checkoutForm = useRef(null)
   const title = ordering ? 'Regular Food Order & Cart' : "Today's Daily Menu"
   const items = data?.items || []
   const categories = ['All items', ...new Set(items.map(item => item.category))]
@@ -53,6 +56,21 @@ export default function FoodMenu({ ordering = false }) {
   const validCart = data?.ordering_open && cartItems.length > 0 && cartItems.every(({ item }) => item?.available)
   const total = cartItems.reduce((sum, { item, quantity }) => sum + (item?.price_rupees || 0) * quantity, 0)
   const cartCount = cartItems.reduce((sum, { quantity }) => sum + quantity, 0)
+  const checkoutDisabled = busy || !validCart || (method === 'razorpay' && !data?.razorpay_available)
+  const stickyCheckout = cartInView && cartCount > 0
+
+  useEffect(() => {
+    const target = cartSection.current
+    if (!ordering || !cartCount || !target || typeof IntersectionObserver === 'undefined') {
+      return undefined
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setCartInView(entry.isIntersecting),
+      { threshold: 0.15 },
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [ordering, cartCount, data?.published])
 
   function changeQuantity(id, amount) {
     requestId.current = null
@@ -110,6 +128,16 @@ export default function FoodMenu({ ordering = false }) {
     setter(value)
   }
 
+  function handleMobileCartAction() {
+    if (stickyCheckout) {
+      if (checkoutForm.current?.requestSubmit) checkoutForm.current.requestSubmit()
+      else checkoutForm.current?.scrollIntoView({ block: 'center' })
+      return
+    }
+    cartHeading.current?.focus({ preventScroll: true })
+    cartHeading.current?.scrollIntoView({ block: 'start' })
+  }
+
   return <div className="portal subscription-portal"><CustomerSidebar customer={data.customer} />
     <main className={'portal-main food-portal' + (ordering && cartCount > 0 ? ' has-cart-bar' : '')}>
       <header className="portal-heading"><div><h1>{title}</h1>
@@ -133,7 +161,7 @@ export default function FoodMenu({ ordering = false }) {
             </FoodCard>)}
             {!visible.length && <p>No matching dishes.</p>}
           </div>
-          {ordering && <section className="food-cart"><h2 tabIndex={-1} ref={cartHeading}>Your cart</h2><p>Regular order</p>
+          {ordering && <section className="food-cart" ref={cartSection}><h2 tabIndex={-1} ref={cartHeading}>Your cart</h2><p>Regular order</p>
             {cartItems.length ? <ul>{cartItems.map(({ id, item, quantity }) => <li key={id}>
               <div className="cart-item-info">
                 <b>{item?.name || 'Unavailable dish'}</b>
@@ -148,14 +176,14 @@ export default function FoodMenu({ ordering = false }) {
                 onIncrease={() => changeQuantity(id, 1)}
               />
             </li>)}</ul> : <p>Your cart is empty.</p>}
-            <form onSubmit={place}>
+            <form ref={checkoutForm} onSubmit={place}>
               <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeField(setInstructions, e.target.value)} placeholder="Optional" /></label>
               <label>Fulfillment method<select value={fulfillment} disabled={busy} onChange={e => changeField(setFulfillment, e.target.value)}>
                 <option value="dine_in">Dine-in at mess hall</option><option value="takeaway">Takeaway at counter</option></select></label>
               <label>Payment method<select value={method} disabled={busy} onChange={e => changeField(setMethod, e.target.value)}>
                 <option value="counter">Pay at mess counter</option><option value="razorpay" disabled={!data.razorpay_available}>Razorpay Test Mode</option></select></label>
               <div className="food-total"><b>Total payable</b><strong>{rupees(total)}</strong></div>
-              <button className="action-primary" disabled={busy || !validCart || (method === 'razorpay' && !data.razorpay_available)}>{busy ? 'Processing…' : 'Place regular order'}</button>
+              <button className="action-primary" disabled={checkoutDisabled}>{busy ? 'Processing…' : 'Place regular order'}</button>
               {error && <p className="checkout-error">{error} <button type="button" disabled={busy} onClick={refresh}>Refresh menu</button></p>}
             </form>
           </section>}
@@ -163,10 +191,9 @@ export default function FoodMenu({ ordering = false }) {
         {ordering && cartCount > 0 && <MobileCartBar
           itemCount={cartCount}
           totalRupees={total}
-          onAction={() => {
-            cartHeading.current?.focus({ preventScroll: true })
-            cartHeading.current?.scrollIntoView({ block: 'start' })
-          }}
+          actionLabel={stickyCheckout ? (busy ? 'Processing…' : 'Place regular order') : 'View cart & checkout'}
+          disabled={stickyCheckout ? checkoutDisabled : false}
+          onAction={handleMobileCartAction}
         />}
         {sides.length > 0 && <section><h2>Included &amp; Add-on Items</h2>
           <div className="food-side-grid">{sides.map(item => <div key={item.id}>{sidesHavePhotos && <FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-side-photo" iconSize={20} />}<b>{item.name}</b>
