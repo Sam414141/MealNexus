@@ -44,6 +44,7 @@ export default function FoodMenu({ ordering = false }) {
   const visible = items.filter(item => (category === 'All items' || item.category === category) &&
     (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
   const sides = ordering ? [] : visible.filter(item => item.category === 'Breads & Sides')
+  const sidesHavePhotos = sides.some(item => item.photo_id)
   const cardItems = ordering ? visible : visible.filter(item => item.category !== 'Breads & Sides')
   const byId = new Map(items.map(item => [item.id, item]))
   const cartItems = Object.entries(cart).map(([id, quantity]) => ({ item: byId.get(Number(id)), quantity, id: Number(id) }))
@@ -156,7 +157,7 @@ export default function FoodMenu({ ordering = false }) {
           }}><ShoppingBag size={18} aria-hidden="true" />View cart</button>
         </div>}
         {sides.length > 0 && <section><h2>Included &amp; Add-on Items</h2>
-          <div className="food-side-grid">{sides.map(item => <div key={item.id}>{item.photo_id && <FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-side-photo" iconSize={20} />}<b>{item.name}</b>
+          <div className="food-side-grid">{sides.map(item => <div key={item.id}>{sidesHavePhotos && <FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-side-photo" iconSize={20} />}<b>{item.name}</b>
             <span>{rupees(item.price_rupees)}</span>{!item.available && <small>Unavailable today</small>}</div>)}</div></section>}
       </>}
     </main>
