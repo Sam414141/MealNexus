@@ -60,6 +60,7 @@
 - Dish photo preview (feature/dish-photo-preview): added `DishPhotoPreview` in the admin menu editor showing desktop (16:10) and mobile/add-on (4:3) customer-facing crops with live orientation guidance (`portrait` full centered, `landscape`/`square` centered fill, `error` warning) plus Replace/Choose, Remove and Restore saved photo controls with unsaved status notices. Checks: ESLint (0 warnings), 44/44 frontend tests, Vite build and governance passed; live browser check and external scanners remain to be run before merge.
 - Mobile cart controls (feature/mobile-cart-controls): added 44px tablet and 48px phone quantity controls, per-line subtotals, and a stacked sticky cart that scrolls to checkout or submits it when visible. The merged cart and photo-preview layout passed Chrome checks at 390, 768 and 1280 px. All 48 frontend tests, ESLint, Vite build and governance passed.
 - Mobile checkout follow-up: long carts now show Review checkout until the order button is visible above the sticky bar. Verified quantity changes, counter checkout and the admin photo workflow in Chrome with synthetic data.
+- The meal calendar confirms the selected lunch or date range before recording a skip. Chrome checks verified confirmation, Cancel, and Escape.
 
 ## Key rules
 

@@ -1,5 +1,5 @@
 import ResponsiveTable from '../ResponsiveTable'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useToastMessage, useToastState } from '../feedback/ToastProvider'
 import { CalendarDays, ChevronLeft, ChevronRight, Info, Utensils } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -41,6 +41,7 @@ export default function MealCalendar() {
   const showNotice = useToastMessage()
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
+  const skipDialog = useRef(null)
 
   function choosePlan(plan, today) {
     const day = today >= plan.starts_on && today <= plan.ends_on ? today : plan.starts_on
@@ -79,8 +80,15 @@ export default function MealCalendar() {
     plan.days.filter(day => day.date >= selected && day.date <= rangeEnd)
       .every(day => day.can_skip || day.status === 'skipped')
 
+  function reviewSkip(event) {
+    event.preventDefault()
+    if (rangeValid && !busy) skipDialog.current.showModal()
+  }
+
   async function submitSkip(event) {
     event.preventDefault()
+    skipDialog.current.close()
+    if (!rangeValid || busy) return
     setBusy(true)
     setError('')
     try {
@@ -169,13 +177,13 @@ export default function MealCalendar() {
                 <dt>Skip cutoff</dt><dd>{timeLabel(chosen.cutoff_at)}</dd>
                 <dt>Credits used</dt><dd>{chosen.status === 'charged' ? '1' : '0'}</dd></dl>
               <Link className="action-outline" to={'/customer/calendar/' + plan.id + '/' + chosen.date}>Meal details</Link>
-              {chosen.can_skip ? <form onSubmit={submitSkip}>
+              {chosen.can_skip ? <form onSubmit={reviewSkip}>
                 <h2>Plan a skip</h2><p>Skip the selected lunch or a range of dates.</p>
                 <label htmlFor="skip-end">Skip through (inclusive)</label>
                 <input id="skip-end" type="date" min={selected} max={plan.ends_on} value={rangeEnd}
                   disabled={!chosen.can_skip || busy} onChange={event => setRangeEnd(event.target.value)} required />
                 <button className="action-primary" disabled={!rangeValid || busy}>
-                  {busy ? 'Recording…' : 'Confirm skip'}</button>
+                  {busy ? 'Recording…' : 'Review skip'}</button>
               </form> : <p className="calendar-skip-status">{chosen.status === 'skipped' ? 'Skip already recorded.' : 'This date is unavailable for skipping.'}</p>}
             </>}
             {error && <p className="checkout-error">{error}</p>}
@@ -188,6 +196,16 @@ export default function MealCalendar() {
               <td>{new Date(day.skip_requested_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td>
               <td>{mealLabels[day.status]}</td></tr>)}</ResponsiveTable> : <p>No skipped meals yet.</p>}</section>
       </>}
+      {rangeValid && <dialog ref={skipDialog} className="checkout-card skip-confirm-dialog"
+        aria-labelledby="skip-confirm-title" aria-describedby="skip-confirm-dates skip-confirm-policy">
+        <h2 id="skip-confirm-title">{selected === rangeEnd ? 'Skip this lunch?' : 'Skip lunches in this date range?'}</h2>
+        <p id="skip-confirm-dates"><strong>{formatDate(selected)}{selected !== rangeEnd && ` – ${formatDate(rangeEnd)}`}</strong></p>
+        <p id="skip-confirm-policy">Skipping eligible lunches preserves your meal credits. Your plan expires on its scheduled date.</p>
+        <form className="skip-confirm-actions" onSubmit={submitSkip}>
+          <button type="button" className="action-outline" onClick={() => skipDialog.current.close()}>Cancel</button>
+          <button className="action-primary" disabled={busy}>Confirm skip</button>
+        </form>
+      </dialog>}
     </main>
   </div>
 }
