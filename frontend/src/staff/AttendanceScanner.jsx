@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { useToastState } from '../feedback/ToastProvider'
-import { Camera, CameraOff } from 'lucide-react'
+import { AlertCircle, Camera, CameraOff } from 'lucide-react'
+import { useToast } from '../feedback/ToastProvider'
+import { classifyCameraError } from './qrFeedback'
 
-export default function AttendanceScanner({ onScan, busy }) {
+const DUPLICATE_NOTICE_COOLDOWN_MS = 4000
+
+export default function AttendanceScanner({ onScan, onDuplicate, onUseManual, busy }) {
   const [scanning, setScanning] = useState(false)
   const [ready, setReady] = useState(false)
-  const [error, setError] = useToastState()
+  const [cameraIssue, setCameraIssue] = useState(null)
+  const [duplicateNotice, setDuplicateNotice] = useState('')
+  const { notify } = useToast()
   const video = useRef(null)
-  const scanState = useRef({ onScan, busy })
-  useEffect(() => { scanState.current = { onScan, busy } }, [onScan, busy])
+  const scanState = useRef({ onScan, onDuplicate, busy, notify })
+  useEffect(() => { scanState.current = { onScan, onDuplicate, busy, notify } }, [onScan, onDuplicate, busy, notify])
 
   useEffect(() => {
     if (!scanning) return
@@ -17,11 +22,17 @@ export default function AttendanceScanner({ onScan, busy }) {
     let timer
     let processing = false
     let lastCode = ''
+    let lastDuplicateAt = 0
     const player = video.current
 
     async function start() {
       try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable')
+        if (!window.isSecureContext) {
+          throw Object.assign(new Error('Insecure context'), { name: 'SecurityError' })
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Camera unavailable')
+        }
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false,
         })
@@ -45,20 +56,38 @@ export default function AttendanceScanner({ onScan, busy }) {
             context.drawImage(player, 0, 0, canvas.width, canvas.height)
             const frame = context.getImageData(0, 0, canvas.width, canvas.height)
             const code = jsQR(frame.data, frame.width, frame.height, { inversionAttempts: 'dontInvert' })
-            if (!code || code.data === lastCode) return
+            if (!code) return
+            if (code.data === lastCode) {
+              const now = Date.now()
+              if (now - lastDuplicateAt >= DUPLICATE_NOTICE_COOLDOWN_MS) {
+                lastDuplicateAt = now
+                setDuplicateNotice('This QR code was already scanned. Ask the next customer to show their QR, or use manual verification.')
+                scanState.current.onDuplicate?.(code.data)
+              }
+              return
+            }
             lastCode = code.data
+            lastDuplicateAt = 0
+            setDuplicateNotice('')
             processing = true
             await scanState.current.onScan(code.data)
           } catch {
             if (!disposed) {
-              setError('Camera scanning stopped. Restart the camera or use manual verification.')
+              const issue = {
+                title: 'Camera scanning stopped',
+                detail: 'Restart the camera to scan again, or use manual verification.',
+              }
+              setCameraIssue(issue)
+              scanState.current.notify(issue.title, 'warning', issue.detail)
               setScanning(false)
             }
           } finally { processing = false }
         }, 200)
-      } catch {
+      } catch (err) {
         if (!disposed) {
-          setError('Camera is unavailable or permission was denied. Use a QR scanner input or manual booking verification below.')
+          const issue = classifyCameraError(err, window.isSecureContext)
+          setCameraIssue(issue)
+          scanState.current.notify(issue.title, 'warning', issue.detail)
           setScanning(false)
         }
       }
@@ -73,20 +102,42 @@ export default function AttendanceScanner({ onScan, busy }) {
   }, [scanning])
 
   function toggle() {
-    setError('')
+    setCameraIssue(null)
+    setDuplicateNotice('')
     setReady(false)
     setScanning(value => !value)
   }
 
   return <div className="staff-scanner">
-    <button type="button" className="action-primary staff-camera-button" onClick={toggle}>
-      {scanning ? <CameraOff size={18} aria-hidden="true" /> : <Camera size={18} aria-hidden="true" />}
-      {scanning ? 'Stop camera' : 'Start camera'}
-    </button>
+    <div className="staff-scanner-controls">
+      <button type="button" className="action-primary staff-camera-button" onClick={toggle}>
+        {scanning ? <CameraOff size={18} aria-hidden="true" /> : <Camera size={18} aria-hidden="true" />}
+        {scanning ? 'Stop camera' : 'Start camera'}
+      </button>
+      {onUseManual && <button type="button" className="action-outline staff-manual-shortcut" onClick={onUseManual}>
+        Use manual verification
+      </button>}
+    </div>
     {scanning && <div className="staff-camera-preview">
       <video ref={video} muted playsInline aria-label="QR scanner camera preview" />
-      <p role="status">{ready ? 'Point the camera at the customer’s QR code.' : 'Starting camera…'}</p>
+      <p role="status">{ready ? 'Point the camera at the customer’s MealNexus attendance QR.' : 'Starting camera…'}</p>
     </div>}
-    {error && <p className="staff-error">{error}</p>}
+    {duplicateNotice && <div className="staff-scanner-alert is-duplicate" role="status">
+      <AlertCircle size={18} aria-hidden="true" />
+      <div>
+        <strong>Duplicate scan ignored</strong>
+        <p>{duplicateNotice}</p>
+      </div>
+    </div>}
+    {cameraIssue && <div className="staff-scanner-alert is-error" role="alert">
+      <AlertCircle size={18} aria-hidden="true" />
+      <div>
+        <strong>{cameraIssue.title}</strong>
+        <p>{cameraIssue.detail}</p>
+        {onUseManual && <button type="button" className="action-outline staff-manual-shortcut" onClick={onUseManual}>
+          Open manual verification
+        </button>}
+      </div>
+    </div>}
   </div>
 }
