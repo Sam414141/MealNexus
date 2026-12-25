@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ImagePlus, RotateCcw, Trash2 } from 'lucide-react'
 import FoodPhoto from '../customer/FoodPhoto'
 import { rupees } from '../customer/subscriptionUtils'
@@ -8,6 +9,13 @@ const STATUS_COPY = {
   replaced: { label: 'Replacement ready (unsaved)', note: 'Save this dish and publish or republish to update the photo.' },
   removed: { label: 'Removed (unsaved)', note: 'Customers will see the placeholder icon after you save and republish.' },
   empty: { label: 'No photo', note: 'Optional. Customers see a clean placeholder icon until you upload a photo.' },
+}
+
+const FRAMING_NOTES = {
+  portrait: 'Portrait photo detected: shown full and centered (not cropped) on customer menus.',
+  landscape: 'Landscape photo detected: fills the 16:10 desktop and 4:3 mobile frames; keep the dish centered.',
+  square: 'Square photo detected: fills both customer frames with centered cropping.',
+  error: 'This photo preview could not load. Replace or remove it before publishing.',
 }
 
 export default function DishPhotoPreview({
@@ -22,6 +30,7 @@ export default function DishPhotoPreview({
   onRemove,
   onUndo,
 }) {
+  const [detected, setDetected] = useState({ source: '', orientation: '' })
   const info = STATUS_COPY[status] || STATUS_COPY.empty
   const visualClass = subscriptionLunch ? 'food-visual-thali' : ''
   const dishTitle = name.trim() || 'Untitled dish'
@@ -29,6 +38,14 @@ export default function DishPhotoPreview({
   const priceLabel = numericPrice > 0 ? rupees(numericPrice) : '₹—'
   const isSide = category === 'Breads & Sides'
   const badgeTone = status === 'removed' ? 'closed' : status === 'new' || status === 'replaced' ? 'pending' : 'active'
+  const orientation = source && detected.source === source ? detected.orientation : ''
+  const framingNote = FRAMING_NOTES[orientation]
+
+  function handleOrientation(photoSource, nextOrientation) {
+    setDetected(current => current.source === photoSource && current.orientation === nextOrientation
+      ? current
+      : { source: photoSource, orientation: nextOrientation })
+  }
 
   return <div className="dish-preview-panel">
     <div className="dish-preview-head">
@@ -43,7 +60,11 @@ export default function DishPhotoPreview({
       <figure className="dish-crop-card">
         <figcaption>Desktop menu card (16:10)</figcaption>
         <div className="dish-crop-sample">
-          <FoodPhoto source={source} className={['dish-crop-desktop', visualClass].filter(Boolean).join(' ')} />
+          <FoodPhoto
+            source={source}
+            className={['dish-crop-desktop', visualClass].filter(Boolean).join(' ')}
+            onOrientation={handleOrientation}
+          />
           <div className="dish-crop-meta">
             <small>{subscriptionLunch ? 'Subscription lunch' : category}</small>
             <b>{dishTitle}</b>
@@ -62,6 +83,8 @@ export default function DishPhotoPreview({
         </p>
       </figure>
     </div>
+
+    {framingNote && <p className={'dish-framing-note' + (orientation === 'error' ? ' is-error' : '')} role="status">{framingNote}</p>}
 
     {(onReplace || onRemove || onUndo) && <div className="dish-preview-actions">
       {onReplace && <button type="button" className="action-outline" disabled={busy} onClick={onReplace}>
