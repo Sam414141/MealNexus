@@ -99,7 +99,7 @@
   .food-cart-bar strong { display:block; font-size:22px; line-height:1.15; color:#04442f; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   .portal .food-cart-bar button { margin:0; width:100%; min-height:46px; justify-content:center; gap:8px; }
   .portal .cart-quantity button { min-width:44px; min-height:44px; font-size:20px; }
-  .food-cart h2 { scroll-margin-top:12px; }
+  .food-cart h2,.food-cart form { scroll-margin-top:12px; }
   .food-total,.food-cart form>.action-primary,.food-card-bottom { scroll-margin-bottom:calc(140px + env(safe-area-inset-bottom, 0px)); }
 }
 @media(max-width:540px) {

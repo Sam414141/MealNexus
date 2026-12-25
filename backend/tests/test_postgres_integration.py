@@ -20,6 +20,7 @@ from test_final_integration import (
     test_profile_and_password_recovery as profile_workflow,
 )
 from test_email_notifications import test_email_preferences_and_delivery as email_workflow
+from test_meal_calendar import test_calendar_skips_ledger_and_authorization as calendar_workflow
 from test_meal_timings import test_finalized_timing_workflow as timing_workflow
 from test_qr_attendance import test_qr_attendance_workflow as qr_workflow
 from test_service_preferences import test_service_preference_workflow as service_workflow
@@ -89,6 +90,10 @@ def test_email_workflow_postgresql(postgres_engine, monkeypatch):
 
 def test_timing_workflow_postgresql(postgres_engine, monkeypatch):
     timing_workflow(postgres_engine, monkeypatch)
+
+
+def test_calendar_workflow_postgresql(postgres_engine, monkeypatch):
+    calendar_workflow(postgres_engine, monkeypatch)
 
 
 def test_qr_workflow_postgresql(postgres_engine, monkeypatch):

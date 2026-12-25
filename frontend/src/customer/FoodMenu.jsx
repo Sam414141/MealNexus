@@ -39,10 +39,12 @@ export default function FoodMenu({ ordering = false }) {
   const [instructions, setInstructions] = useState('')
   const [busy, setBusy] = useState(false)
   const [cartInView, setCartInView] = useState(false)
+  const [checkoutInView, setCheckoutInView] = useState(false)
   const requestId = useRef(null)
   const cartHeading = useRef(null)
   const cartSection = useRef(null)
   const checkoutForm = useRef(null)
+  const checkoutButton = useRef(null)
   const title = ordering ? 'Regular Food Order & Cart' : "Today's Daily Menu"
   const items = data?.items || []
   const categories = ['All items', ...new Set(items.map(item => item.category))]
@@ -57,20 +59,23 @@ export default function FoodMenu({ ordering = false }) {
   const total = cartItems.reduce((sum, { item, quantity }) => sum + (item?.price_rupees || 0) * quantity, 0)
   const cartCount = cartItems.reduce((sum, { quantity }) => sum + quantity, 0)
   const checkoutDisabled = busy || !validCart || (method === 'razorpay' && !data?.razorpay_available)
-  const stickyCheckout = cartInView && cartCount > 0
+  const cartActionLabel = checkoutInView ? 'Place regular order' : cartInView ? 'Review checkout' : 'View cart & checkout'
 
   useEffect(() => {
-    const target = cartSection.current
-    if (!ordering || !cartCount || !target || typeof IntersectionObserver === 'undefined') {
-      return undefined
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => setCartInView(entry.isIntersecting),
-      { threshold: 0.15 },
-    )
-    observer.observe(target)
+    const cart = cartSection.current
+    const submit = checkoutButton.current
+    if (!ordering || !cart || !submit || typeof IntersectionObserver === 'undefined') return
+    // Count the submit button as visible only above the fixed mobile cart bar.
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target === cart) setCartInView(entry.isIntersecting)
+        else setCheckoutInView(entry.intersectionRatio >= 0.5)
+      }
+    }, { rootMargin: '0px 0px -140px 0px', threshold: [0, 0.5] })
+    observer.observe(cart)
+    observer.observe(submit)
     return () => observer.disconnect()
-  }, [ordering, cartCount, data?.published])
+  }, [ordering, data?.published])
 
   function changeQuantity(id, amount) {
     requestId.current = null
@@ -129,13 +134,14 @@ export default function FoodMenu({ ordering = false }) {
   }
 
   function handleMobileCartAction() {
-    if (stickyCheckout) {
+    if (checkoutInView) {
       if (checkoutForm.current?.requestSubmit) checkoutForm.current.requestSubmit()
       else checkoutForm.current?.scrollIntoView({ block: 'center' })
       return
     }
-    cartHeading.current?.focus({ preventScroll: true })
-    cartHeading.current?.scrollIntoView({ block: 'start' })
+    const target = cartInView ? checkoutForm.current : cartHeading.current
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'start' })
   }
 
   return <div className="portal subscription-portal"><CustomerSidebar customer={data.customer} />
@@ -176,14 +182,14 @@ export default function FoodMenu({ ordering = false }) {
                 onIncrease={() => changeQuantity(id, 1)}
               />
             </li>)}</ul> : <p>Your cart is empty.</p>}
-            <form ref={checkoutForm} onSubmit={place}>
+            <form ref={checkoutForm} tabIndex={-1} onSubmit={place}>
               <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeField(setInstructions, e.target.value)} placeholder="Optional" /></label>
               <label>Fulfillment method<select value={fulfillment} disabled={busy} onChange={e => changeField(setFulfillment, e.target.value)}>
                 <option value="dine_in">Dine-in at mess hall</option><option value="takeaway">Takeaway at counter</option></select></label>
               <label>Payment method<select value={method} disabled={busy} onChange={e => changeField(setMethod, e.target.value)}>
                 <option value="counter">Pay at mess counter</option><option value="razorpay" disabled={!data.razorpay_available}>Razorpay Test Mode</option></select></label>
               <div className="food-total"><b>Total payable</b><strong>{rupees(total)}</strong></div>
-              <button className="action-primary" disabled={checkoutDisabled}>{busy ? 'Processing…' : 'Place regular order'}</button>
+              <button ref={checkoutButton} className="action-primary" disabled={checkoutDisabled}>{busy ? 'Processing…' : 'Place regular order'}</button>
               {error && <p className="checkout-error">{error} <button type="button" disabled={busy} onClick={refresh}>Refresh menu</button></p>}
             </form>
           </section>}
@@ -191,8 +197,8 @@ export default function FoodMenu({ ordering = false }) {
         {ordering && cartCount > 0 && <MobileCartBar
           itemCount={cartCount}
           totalRupees={total}
-          actionLabel={stickyCheckout ? (busy ? 'Processing…' : 'Place regular order') : 'View cart & checkout'}
-          disabled={stickyCheckout ? checkoutDisabled : false}
+          actionLabel={checkoutInView && busy ? 'Processing…' : cartActionLabel}
+          disabled={checkoutInView && checkoutDisabled}
           onAction={handleMobileCartAction}
         />}
         {sides.length > 0 && <section><h2>Included &amp; Add-on Items</h2>

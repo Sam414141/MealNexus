@@ -73,6 +73,11 @@ class SkipRange(BaseModel):
     ends_on: date
 
 
+class UndoSkipInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    service_date: date
+
+
 class MealServiceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     service_date: date
@@ -130,6 +135,30 @@ def requestable(subscription, day, cutoff, now):
     return (subscription.refund_approved_at is None and subscription.starts_on <= day <= subscription.ends_on and
             day >= now.date() and subscription.confirmed_at is not None and
             aware(subscription.confirmed_at) <= cutoff and now <= cutoff)
+
+
+def undoable_skip(subscription, booking, entries, remaining, now):
+    if not booking or not booking.skip_requested_at or booking.closed_at or entries or remaining <= 0:
+        return False
+    cutoff = aware(booking.cutoff_at)
+    return now < cutoff and requestable(subscription, booking.service_date, cutoff, now)
+
+
+def reserve_restored_lunch(db, booking, remaining, now):
+    if booking.service_date >= now.date() + timedelta(days=WINDOW):
+        return False
+    reservations = list(db.scalars(select(MealBooking).where(
+        MealBooking.subscription_id == booking.subscription_id,
+        MealBooking.skip_requested_at.is_(None), MealBooking.closed_at.is_(None),
+        ~MealBooking.id.in_(select(CreditEntry.booking_id))).order_by(MealBooking.service_date.desc())))
+    if len(reservations) < remaining:
+        return True
+    latest = reservations[0]
+    if latest.service_date <= booking.service_date:
+        return False
+    # Return the later provisional slot to the rolling scheduler, preserving service overrides.
+    db.delete(latest)
+    return True
 
 
 def make_booking(subscription_id, day, versions=(), *, service_mode="dine_in", delivery_address=None):
@@ -267,6 +296,7 @@ def calendar_details(db, subscription, now):
         attendance = attendance_for(db, booking.id) if booking else None
         mode, address = (booking.service_mode, booking.delivery_address) if booking else service_preference(subscription, overrides.get(day))
         days.append({"date": day, "status": status, "can_skip": can_skip,
+                     "can_undo_skip": undoable_skip(subscription, booking, entries, remaining, now),
                      "can_change_service": can_skip and remaining > 0,
                      "booking_reference": f"MN-{booking.id}" if booking else None,
                      "service_mode": mode, "delivery_address": address,
@@ -369,6 +399,39 @@ def skip(subscription_id: int, data: SkipRange, account: Customer = Depends(cust
         skip_notice(db, subscription, booking)
     db.commit()
     return {"skipped": len(changed)}
+
+
+@router.post("/customer/calendar/{subscription_id}/skip/undo", dependencies=[Depends(allow_write)])
+def undo_skip(subscription_id: int, data: UndoSkipInput, account: Customer = Depends(customer_account),
+              db: Session = Depends(database_session)):
+    lock_timings(db)
+    subscription = db.scalar(select(Subscription).where(
+        Subscription.id == subscription_id, Subscription.customer_id == account.id).with_for_update())
+    if not subscription or not subscription.confirmed_at:
+        raise HTTPException(404, "Confirmed subscription not found.")
+    if not subscription.starts_on <= data.service_date <= subscription.ends_on:
+        raise HTTPException(422, "Choose a meal within your subscription validity.")
+    booking = db.scalar(select(MealBooking).where(MealBooking.subscription_id == subscription.id,
+                                                 MealBooking.service_date == data.service_date))
+    if not booking or not booking.skip_requested_at:
+        return {"restored": False}
+    now = now_ist()
+    entry = db.scalar(select(CreditEntry.id).where(CreditEntry.booking_id == booking.id).limit(1))
+    balance = remaining_credits(db, subscription)
+    if not undoable_skip(subscription, booking, entry, balance, now):
+        if now >= aware(booking.cutoff_at):
+            raise HTTPException(409, "The deadline to undo this skip has passed.")
+        raise HTTPException(409, "This lunch is unavailable for restoration.")
+
+    from .notifications import skip_restored_notice
+    skip_restored_notice(db, subscription, booking, now)
+    if reserve_restored_lunch(db, booking, balance, now):
+        booking.skip_requested_at = None
+    else:
+        # Return the date to its available state until the rolling scheduler can reserve it.
+        db.delete(booking)
+    db.commit()
+    return {"restored": True}
 
 
 def correction_allowed(subscription, booking, entries, now):
