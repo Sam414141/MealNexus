@@ -6,6 +6,8 @@ import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from './subscriptionUtils'
 import { payWithRazorpay } from './razorpayCheckout'
 import CustomerSidebar from './CustomerSidebar'
+import CartQuantityControl from './CartQuantityControl'
+import MobileCartBar from './MobileCartBar'
 import FoodPhoto, { foodPhotoUrl } from './FoodPhoto'
 import './customer.css'
 import './subscriptions.css'
@@ -133,9 +135,18 @@ export default function FoodMenu({ ordering = false }) {
           </div>
           {ordering && <section className="food-cart"><h2 tabIndex={-1} ref={cartHeading}>Your cart</h2><p>Regular order</p>
             {cartItems.length ? <ul>{cartItems.map(({ id, item, quantity }) => <li key={id}>
-              <div><b>{item?.name || 'Unavailable dish'}</b><small>{item ? rupees(item.price_rupees) : 'Unavailable'} × {quantity}</small></div>
-              <div className="cart-quantity"><button type="button" aria-label={'Remove one ' + (item?.name || 'dish')} disabled={busy} onClick={() => changeQuantity(id, -1)}>−</button>
-                <span>{quantity}</span><button type="button" aria-label={'Add one ' + (item?.name || 'dish')} disabled={!data.ordering_open || busy || !item?.available || quantity >= 20} onClick={() => changeQuantity(id, 1)}>+</button></div>
+              <div className="cart-item-info">
+                <b>{item?.name || 'Unavailable dish'}</b>
+                <small>{item ? rupees(item.price_rupees) + ' × ' + quantity + ' = ' + rupees(item.price_rupees * quantity) : 'Unavailable'}</small>
+              </div>
+              <CartQuantityControl
+                name={item?.name || 'dish'}
+                quantity={quantity}
+                disabled={busy}
+                canAdd={Boolean(data.ordering_open && item?.available)}
+                onDecrease={() => changeQuantity(id, -1)}
+                onIncrease={() => changeQuantity(id, 1)}
+              />
             </li>)}</ul> : <p>Your cart is empty.</p>}
             <form onSubmit={place}>
               <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeField(setInstructions, e.target.value)} placeholder="Optional" /></label>
@@ -149,13 +160,14 @@ export default function FoodMenu({ ordering = false }) {
             </form>
           </section>}
         </div>
-        {ordering && cartCount > 0 && <div className="food-cart-bar">
-          <div aria-live="polite"><small>{cartCount} {cartCount === 1 ? 'item' : 'items'}</small><strong>{rupees(total)}</strong></div>
-          <button className="action-primary" type="button" onClick={() => {
+        {ordering && cartCount > 0 && <MobileCartBar
+          itemCount={cartCount}
+          totalRupees={total}
+          onAction={() => {
             cartHeading.current?.focus({ preventScroll: true })
             cartHeading.current?.scrollIntoView({ block: 'start' })
-          }}><ShoppingBag size={18} aria-hidden="true" />View cart</button>
-        </div>}
+          }}
+        />}
         {sides.length > 0 && <section><h2>Included &amp; Add-on Items</h2>
           <div className="food-side-grid">{sides.map(item => <div key={item.id}>{sidesHavePhotos && <FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-side-photo" iconSize={20} />}<b>{item.name}</b>
             <span>{rupees(item.price_rupees)}</span>{!item.available && <small>Unavailable today</small>}</div>)}</div></section>}

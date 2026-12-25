@@ -27,7 +27,8 @@
 .food-cart,.food-publish { min-width:0; }
 .food-cart-bar { display:none; }
 .food-cart ul { padding:0; list-style:none; margin:16px 0; }
-.food-cart li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid #e3e8e3; }
+.food-cart li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid #e3e8e3; }
+.cart-item-info { flex:1; min-width:0; overflow-wrap:anywhere; }
 .cart-quantity { display:flex; align-items:center; gap:8px; flex:none; }
 .cart-qty-value { min-width:28px; text-align:center; font-weight:600; font-variant-numeric:tabular-nums; }
 .portal .cart-quantity button { margin:0; padding:4px 8px; min-width:32px; min-height:32px; display:grid; place-items:center; font-size:18px; line-height:1; touch-action:manipulation; }
