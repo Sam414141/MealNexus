@@ -64,6 +64,7 @@
 - Customers can undo an individual skip before its meal cutoff. If remaining credits are already reserved, an earlier restored lunch takes priority over a later provisional booking. The credit ledger settles at the normal cutoff.
 
 - Cart draft survives switching between Order Food and Daily Menu for the same account and meal date. It clears after checkout.
+- Admin dish selection and availability checkboxes have 44 px touch targets. Frontend lint, 48 tests, build and seven browser checks passed.
 
 ## Key rules
 
