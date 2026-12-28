@@ -63,6 +63,8 @@
 - The meal calendar confirms the selected lunch or date range before recording a skip. Chrome checks verified confirmation, Cancel, and Escape.
 - Customers can undo an individual skip before its meal cutoff. If remaining credits are already reserved, an earlier restored lunch takes priority over a later provisional booking. The credit ledger settles at the normal cutoff.
 
+- Cart draft survives switching between Order Food and Daily Menu for the same account and meal date. It clears after checkout.
+
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.

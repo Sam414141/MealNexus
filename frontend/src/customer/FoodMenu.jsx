@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Outlet, useNavigate, useOutletContext } from 'react-router-dom'
 import { Info, Search, ShoppingBag } from 'lucide-react'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
@@ -12,6 +12,15 @@ import FoodPhoto, { foodPhotoUrl } from './FoodPhoto'
 import './customer.css'
 import './subscriptions.css'
 import './food.css'
+
+const emptyDraft = { cart: {}, method: 'counter', fulfillment: 'dine_in', instructions: '' }
+
+export function FoodMenuLayout() {
+  const [draft, setDraft] = useState(emptyDraft)
+  const [busy, setBusy] = useState(false)
+  const lastOrderRequest = useRef(null)
+  return <Outlet context={{ draft, setDraft, busy, setBusy, lastOrderRequest }} />
+}
 
 export function FoodCard({ item, children, daily = false }) {
   return <article className="food-card">
@@ -33,14 +42,11 @@ export default function FoodMenu({ ordering = false }) {
   const { data, error, setError, handleError, refresh } = usePortalData('/customer/menu')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All items')
-  const [cart, setCart] = useState({})
-  const [method, setMethod] = useState('counter')
-  const [fulfillment, setFulfillment] = useState('dine_in')
-  const [instructions, setInstructions] = useState('')
-  const [busy, setBusy] = useState(false)
+  const { draft, setDraft, busy, setBusy, lastOrderRequest } = useOutletContext()
+  const scope = data ? data.customer.id + ':' + data.today : null
+  const { cart, method, fulfillment, instructions } = draft.scope === scope ? draft : emptyDraft
   const [cartInView, setCartInView] = useState(false)
   const [checkoutInView, setCheckoutInView] = useState(false)
-  const requestId = useRef(null)
   const cartHeading = useRef(null)
   const cartSection = useRef(null)
   const checkoutForm = useRef(null)
@@ -77,29 +83,48 @@ export default function FoodMenu({ ordering = false }) {
     return () => observer.disconnect()
   }, [ordering, data?.published])
 
+  function updateDraft(update) {
+    lastOrderRequest.current = null
+    setDraft(previous => {
+      const current = previous.scope === scope ? previous : emptyDraft
+      return { ...current, ...update(current), scope }
+    })
+  }
+
   function changeQuantity(id, amount) {
-    requestId.current = null
-    setCart(previous => {
-      const next = { ...previous }
+    updateDraft(current => {
+      const next = { ...current.cart }
       const quantity = Math.max(0, Math.min(20, (next[id] || 0) + amount))
       if (quantity) next[id] = quantity
       else delete next[id]
-      return next
+      return { cart: next }
     })
+  }
+
+  function changeCheckoutField(field, value) {
+    updateDraft(() => ({ [field]: value }))
   }
 
   async function place(event) {
     event.preventDefault()
-    if (!validCart || busy) return
+    if (checkoutDisabled) return
     setBusy(true)
     setError('')
-    if (!requestId.current) requestId.current = crypto.randomUUID()
+    const payload = {
+      service_date: data.today,
+      lines: cartItems.map(({ id, quantity }) => ({ food_item_id: id, quantity })),
+      expected_total_rupees: total, fulfillment, instructions, payment_method: method,
+    }
+    const requestKey = JSON.stringify([scope, payload])
+    if (lastOrderRequest.current?.key !== requestKey) {
+      lastOrderRequest.current = { key: requestKey, id: crypto.randomUUID() }
+    }
     try {
       const { data: order } = await api.post('/customer/orders', {
-        request_id: requestId.current, service_date: data.today,
-        lines: cartItems.map(({ id, quantity }) => ({ food_item_id: id, quantity })),
-        expected_total_rupees: total, fulfillment, instructions, payment_method: method,
+        ...payload, request_id: lastOrderRequest.current.id,
       }, { timeout: 30000 })
+      setDraft(emptyDraft)
+      lastOrderRequest.current = null
       let notice = order.payment_status === 'paid' ? 'Order payment confirmed.' : 'Order submitted. Complete payment from your history.'
       let noticeTone = order.payment_status === 'paid' ? 'success' : 'info'
       if (order.checkout) {
@@ -127,11 +152,6 @@ export default function FoodMenu({ ordering = false }) {
 
   if (!data) return <main className="portal-loading"><h1>{title}</h1><p role="status">{error || 'Loading menu…'}</p>
     {error && <button onClick={refresh}>Try again</button>}</main>
-
-  function changeField(setter, value) {
-    requestId.current = null
-    setter(value)
-  }
 
   function handleMobileCartAction() {
     if (checkoutInView) {
@@ -183,10 +203,10 @@ export default function FoodMenu({ ordering = false }) {
               />
             </li>)}</ul> : <p>Your cart is empty.</p>}
             <form ref={checkoutForm} tabIndex={-1} onSubmit={place}>
-              <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeField(setInstructions, e.target.value)} placeholder="Optional" /></label>
-              <label>Fulfillment method<select value={fulfillment} disabled={busy} onChange={e => changeField(setFulfillment, e.target.value)}>
+              <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeCheckoutField('instructions', e.target.value)} placeholder="Optional" /></label>
+              <label>Fulfillment method<select value={fulfillment} disabled={busy} onChange={e => changeCheckoutField('fulfillment', e.target.value)}>
                 <option value="dine_in">Dine-in at mess hall</option><option value="takeaway">Takeaway at counter</option></select></label>
-              <label>Payment method<select value={method} disabled={busy} onChange={e => changeField(setMethod, e.target.value)}>
+              <label>Payment method<select value={method} disabled={busy} onChange={e => changeCheckoutField('method', e.target.value)}>
                 <option value="counter">Pay at mess counter</option><option value="razorpay" disabled={!data.razorpay_available}>Razorpay Test Mode</option></select></label>
               <div className="food-total"><b>Total payable</b><strong>{rupees(total)}</strong></div>
               <button ref={checkoutButton} className="action-primary" disabled={checkoutDisabled}>{busy ? 'Processing…' : 'Place regular order'}</button>
