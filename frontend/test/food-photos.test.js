@@ -77,3 +77,10 @@ test('food.css defines responsive aspect ratios and portrait contain framing', (
   assert.match(css, /@media\(max-width:540px\)\s*\{[\s\S]*\.food-visual\.food-photo-missing\s*\{[^}]*height:112px/)
   assert.match(css, /@media\(max-width:540px\)\s*\{[\s\S]*\.food-side-photo\.food-photo-missing\s*\{[^}]*height:88px/)
 })
+
+test('add-on cards retain columns and show the full photo in the menu and editor preview', () => {
+  const css = readFileSync(new URL('../src/customer/food.css', import.meta.url), 'utf8')
+  assert.match(css, /\.food-side-grid\s*\{[^}]*repeat\(auto-fill,/)
+  assert.match(css, /\.food-side-photo\s*\{[^}]*aspect-ratio:4\/3/)
+  assert.match(css, /\.food-side-photo img,\.dish-crop-addon img\s*\{[^}]*object-fit:contain/)
+})

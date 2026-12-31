@@ -70,13 +70,15 @@
 .food-editor-photo { width:min(100%, 220px); aspect-ratio:4/3; max-height:none; border-radius:8px; }
 .food-catalog-dish { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .food-catalog-photo { width:44px; height:44px; aspect-ratio:1/1; max-height:none; flex:none; border-radius:6px; }
-.food-side-photo { grid-column:1/-1; width:100%; aspect-ratio:4/3; max-height:180px; border-radius:6px; }
+.food-visual.food-side-photo { position:relative; grid-column:1/-1; width:100%; aspect-ratio:4/3; max-height:210px; border-radius:6px; }
+.food-side-photo img { position:absolute; inset:0; }
+.food-side-photo img,.dish-crop-addon img { object-fit:contain; }
 .food-history-filters { display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
 .food-history-filters label { display:flex; gap:8px; align-items:center; }
 .food-history-filters select { width:auto; }
 .food-empty { margin-top:16px; padding:32px 16px; border:1px dashed #c0c9c2; border-radius:8px; text-align:center; background:#f6f8f5; }
-.food-side-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; margin-top:16px; }
-.food-side-grid>div { display:grid; grid-template-columns:1fr auto; gap:6px; padding:12px; background:#f1f3ef; border-radius:8px; }
+.food-side-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr)); gap:12px; margin-top:16px; }
+.food-side-grid>div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; padding:12px; background:#f1f3ef; border-radius:8px; overflow-wrap:anywhere; }
 .food-side-grid small { grid-column:1/-1; color:#8c3d21; }
 .meal-detail-page { display:grid; gap:16px; }
 .meal-detail-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
@@ -112,7 +114,6 @@
   .dish-preview-panel .dish-crop-desktop { aspect-ratio:16/10; max-height:none; }
   .dish-preview-panel .dish-crop-mobile { aspect-ratio:4/3; max-height:none; }
   .dish-preview-panel .dish-crop-desktop.food-photo-missing,.dish-preview-panel .dish-crop-mobile.food-photo-missing { aspect-ratio:auto; height:112px; }
-  .food-side-photo { max-height:210px; }
   .food-side-photo.food-photo-missing { aspect-ratio:auto; height:88px; }
   .food-search { min-width:0; width:100%; }
   .food-search input { width:100%; }

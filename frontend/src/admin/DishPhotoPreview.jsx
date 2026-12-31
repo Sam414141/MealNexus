@@ -39,7 +39,9 @@ export default function DishPhotoPreview({
   const isSide = category === 'Breads & Sides'
   const badgeTone = status === 'removed' ? 'closed' : status === 'new' || status === 'replaced' ? 'pending' : 'active'
   const orientation = source && detected.source === source ? detected.orientation : ''
-  const framingNote = FRAMING_NOTES[orientation]
+  const framingNote = isSide && (orientation === 'landscape' || orientation === 'square')
+    ? 'Daily Menu shows the full add-on photo. Order Food cards use a centered crop.'
+    : FRAMING_NOTES[orientation]
 
   function handleOrientation(photoSource, nextOrientation) {
     setDetected(current => current.source === photoSource && current.orientation === nextOrientation
@@ -74,11 +76,11 @@ export default function DishPhotoPreview({
       </figure>
 
       <figure className="dish-crop-card">
-        <figcaption>{isSide ? 'Mobile & add-on crop (4:3)' : 'Mobile menu crop (4:3)'}</figcaption>
-        <FoodPhoto source={source} className={['dish-crop-mobile', visualClass].filter(Boolean).join(' ')} iconSize={28} />
+        <figcaption>{isSide ? 'Daily Menu add-on (4:3)' : 'Mobile menu crop (4:3)'}</figcaption>
+        <FoodPhoto source={source} className={['dish-crop-mobile', isSide && 'dish-crop-addon', visualClass].filter(Boolean).join(' ')} iconSize={28} />
         <p className="dish-crop-hint">
           {source
-            ? (isSide ? 'Add-on tiles on Daily Menu and phone cards share this 4:3 crop.' : 'Used on Order Food and phone/tablet screens up to 850px.')
+            ? (isSide ? 'The full photo stays visible in the Daily Menu add-on tile.' : 'Used on Order Food and phone/tablet screens up to 850px.')
             : 'Compact placeholder keeps dish names, prices, and Add to cart visible on phones.'}
         </p>
       </figure>
