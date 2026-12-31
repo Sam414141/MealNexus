@@ -5,6 +5,13 @@
 .staff-main { width:100%; min-width:0; margin:0; padding:24px; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:16px; }
 .staff-heading button,.staff-order-action button { margin:0; }
 .staff-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.staff-queue-heading { align-items:flex-start; }
+.staff-portal .staff-queue-heading .action-primary,
+.staff-portal .staff-ready-dialog :is(.action-primary,.action-outline) { min-height:44px; }
+.staff-ready-dialog { width:min(460px, calc(100% - 32px)); max-height:calc(100% - 32px); color:inherit; }
+.staff-ready-dialog::backdrop { background:rgb(12 29 22 / 55%); }
+.staff-ready-dialog form { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:16px; }
+.staff-portal .staff-ready-dialog form>.action-primary { margin:0; }
 .staff-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 .staff-portal .staff-stats section,.staff-portal .staff-panel { padding:18px; border:1px solid #c0c9c2; background:white; border-radius:12px; min-width:0; }
 .staff-stats strong { display:block; font:30px/1.2 Alata,sans-serif; color:#04442f; margin-top:6px; }

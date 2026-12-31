@@ -179,11 +179,11 @@ def reminder_current(db, notice, now):
 
 
 def staff_event_allows_email(event_key):
-    """Suppress obsolete kitchen and attendance emails already in the outbox."""
+    """Keep staff updates in the app, including older notifications already queued."""
     parts = event_key.split(":")
     if parts[0] in ("booking", "order"):
         if len(parts) == 4 and parts[2] == "kitchen":
-            return parts[3] == "ready"
+            return False
         if len(parts) == 3 and parts[2] == "attendance":
             return False
     return True
@@ -206,8 +206,7 @@ def deliver_notification(db, notification_id, now):
     row.last_attempt_at = now
     try:
         message_id = f"<mealnexus-notification-{notice.id}@{mail_transport.sender_domain()}>"
-        subject = "Your MealNexus meal is ready" if notice.event_key.endswith(":kitchen:ready") else "MealNexus notification"
-        mail_transport.send(row.recipient, subject,
+        mail_transport.send(row.recipient, "MealNexus notification",
                             notice.title + "\n" + notice.message + "\n\nView notifications: " +
                             mail_transport.link("/customer/notifications"), message_id=message_id)
     except (OSError, smtplib.SMTPException, ValueError):

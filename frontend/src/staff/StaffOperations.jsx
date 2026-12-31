@@ -46,10 +46,13 @@ function OrderSummary({ order, showPreparation = false }) {
 export function KitchenQueue() {
   const { data, setData, error, setError, handleError, refresh } = usePortalData('/staff/queue', 'staff')
   const [busy, setBusy] = useState(null)
+  const readyDialog = useRef(null)
+  const readyDialogTitle = useId()
   const showNotice = useToastMessage()
   const orders = data?.orders || []
   const subscriptionCount = orders.filter(row => row.kind === 'booking').length
   const prepared = orders.filter(row => row.prepared).length
+  const remaining = orders.length - prepared
 
   async function markPrepared(order) {
     setBusy(order.reference)
@@ -65,6 +68,24 @@ export function KitchenQueue() {
     }
   }
 
+  async function markAllReady(event) {
+    event.preventDefault()
+    if (!remaining || busy !== null) return
+    readyDialog.current.close()
+    setBusy('all')
+    setError('')
+    try {
+      const { data: result } = await api.post('/staff/kitchen/ready', { service_date: data.today }, { timeout: 30000 })
+      const count = result.marked_ready
+      showNotice(count ? count + (count === 1 ? ' meal marked ready.' : ' meals marked ready.') : 'No meals left to prepare.')
+      refresh()
+    } catch (err) {
+      handleError(err)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   if (!data) return <Loading title="Kitchen Preparation Queue" error={error} refresh={refresh} />
   return <StaffShell staff={data.staff}>
     <div className="staff-heading staff-kitchen-heading"><div><h1>Kitchen Preparation Queue</h1><p>Confirmed meals for {formatDate(data.today)}</p>
@@ -73,11 +94,15 @@ export function KitchenQueue() {
     {subscriptionCount > 0 && !data.menu_available && <div className="staff-warning"><AlertCircle size={18} />Today's subscription lunch menu is missing or unpublished.</div>}
     <div className="staff-stats">
       <section><small>Confirmed today</small><strong>{orders.length}</strong><p>{subscriptionCount} subscription · {orders.length - subscriptionCount} regular paid</p></section>
-      <section><small>To prepare</small><strong>{orders.length - prepared}</strong></section>
+      <section><small>To prepare</small><strong>{remaining}</strong></section>
       <section><small>Prepared</small><strong>{prepared}</strong></section>
     </div>
-    <section className="staff-panel"><h2>Today's confirmed meals</h2>
-      {orders.length > 0 && <p>Check Prepared once each meal is ready.</p>}
+    <section className="staff-panel">
+      <div className="staff-heading staff-queue-heading"><div><h2>Today's confirmed meals</h2>
+        {orders.length > 0 && <p>Check Prepared once each meal is ready.</p>}</div>
+        <button type="button" className="action-primary" disabled={!remaining || busy !== null}
+          onClick={() => readyDialog.current.showModal()}>{busy === 'all' ? 'Marking meals ready…' : 'Mark all as ready'}</button>
+      </div>
       {error && <p className="staff-error">{error}</p>}
       {!orders.length ? <p>No confirmed meals yet.</p> : <ul className="staff-orders">
         {orders.map(order => <li key={order.reference}><OrderSummary order={order} />
@@ -87,6 +112,15 @@ export function KitchenQueue() {
             {busy === order.reference ? 'Saving…' : 'Prepared'}
           </label></li>)}
       </ul>}
+      <dialog className="checkout-card staff-ready-dialog" ref={readyDialog} aria-labelledby={readyDialogTitle}
+        aria-describedby={readyDialogTitle + '-description'}>
+        <h2 id={readyDialogTitle}>Mark all meals ready?</h2>
+        <p id={readyDialogTitle + '-description'}>This marks today's remaining confirmed meals as prepared.</p>
+        <form onSubmit={markAllReady}>
+          <button type="button" className="action-outline" autoFocus onClick={() => readyDialog.current.close()}>Cancel</button>
+          <button className="action-primary">Mark all as ready</button>
+        </form>
+      </dialog>
     </section>
   </StaffShell>
 }

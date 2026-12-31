@@ -145,7 +145,14 @@ def test_staff_workflow(db_engine, monkeypatch):
 
         paid_order = order_ids[0]
         assert handover("order", paid_order, "pickup", pickup_code="wrong").status_code == 409
-        assert kitchen("order", paid_order).json()["prepared"]
+        bulk = "/api/staff/kitchen/ready"
+        date_body = {"service_date": today.isoformat()}
+        assert buyer.post(bulk, json=date_body).status_code == 403
+        assert worker.post(bulk, json=date_body, headers={"Origin": "https://untrusted.invalid"}).status_code == 403
+        assert worker.post(bulk, json={"service_date": str(today + timedelta(days=1))}).status_code == 409
+        assert worker.post(bulk, json=date_body).json() == {"marked_ready": 3}
+        assert worker.post(bulk, json=date_body).json() == {"marked_ready": 0}
+        assert all(row["prepared"] for row in worker.get("/api/staff/queue").json()["orders"])
         history = buyer.get("/api/customer/history").json()
         receipt = next(row for row in history["orders"] if row["id"] == paid_order)
         code = receipt["pickup_code"]
@@ -158,8 +165,6 @@ def test_staff_workflow(db_engine, monkeypatch):
         assert kitchen("order", paid_order).json()["kitchen_status"] == "completed"
         assert handover("order", paid_order, "pickup", pickup_code=code).json()["handover_status"] == "picked_up"
 
-        for name in ("Delivery", "Problem"):
-            assert kitchen("booking", bookings[name]).json()["prepared"]
         assert handover("booking", bookings["Delivery"], "deliver").status_code == 409
         assert handover("booking", bookings["Delivery"], "dispatch").json()["handover_status"] == "dispatched"
         assert handover("booking", bookings["Delivery"], "deliver").json()["handover_status"] == "delivered"

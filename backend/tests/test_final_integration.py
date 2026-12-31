@@ -155,17 +155,23 @@ def test_connected_system_workflow(db_engine, monkeypatch):
         assert len(queue) == 2
         booking = next(row for row in queue if row["kind"] == "booking")
         assert manager.get("/api/admin/overview").json()["pending_kitchen"] == 2
-        assert worker.post(f"/api/staff/kitchen/booking/{booking['id']}", json={"status": "ready"}).json()["prepared"]
         order_path = f"/api/staff/kitchen/order/{regular_id}"
-        def mark_order_ready():
+        bulk_path = "/api/staff/kitchen/ready"
+        bulk_body = {"service_date": str(service_day)}
+        def mark_ready(path, body):
             with TestClient(app, headers=HEADERS, cookies={COOKIE: worker.cookies.get(COOKIE)}) as client:
-                return client.post(order_path, json={"status": "ready"})
+                return client.post(path, json=body)
         if db_engine.dialect.name == "postgresql":
             with ThreadPoolExecutor(max_workers=2) as executor:
-                replies = list(executor.map(lambda _: mark_order_ready(), range(2)))
+                bulk_result = executor.submit(mark_ready, bulk_path, bulk_body)
+                order_result = executor.submit(mark_ready, order_path, {"status": "ready"})
+                bulk_reply, order_reply = bulk_result.result(), order_result.result()
         else:
-            replies = [mark_order_ready(), mark_order_ready()]
-        assert all(reply.status_code == 200 and reply.json()["prepared"] for reply in replies)
+            order_reply = mark_ready(order_path, {"status": "ready"})
+            bulk_reply = mark_ready(bulk_path, bulk_body)
+        assert order_reply.status_code == 200 and order_reply.json()["prepared"]
+        assert bulk_reply.status_code == 200 and bulk_reply.json()["marked_ready"] in (1, 2)
+        assert worker.post(bulk_path, json=bulk_body).json() == {"marked_ready": 0}
         assert manager.get("/api/admin/overview").json()["pending_kitchen"] == 0
         attendance={"customer":buyer_data["full_name"],"booking_code":booking["reference"],"service_date":str(service_day)}
         assert worker.post("/api/staff/attendance/verify",json=attendance).json()["result"] == "verified"
@@ -175,7 +181,7 @@ def test_connected_system_workflow(db_engine, monkeypatch):
         assert worker.post(f"/api/staff/handover/order/{regular_id}",json={"action":"pickup","pickup_code":pickup}).status_code == 200
         assert buyer.get("/api/customer/dashboard").json()["subscription"]["remaining_credits"] == 14
         ready_keys = {f"booking:{booking['id']}:kitchen:ready", f"order:{regular_id}:kitchen:ready"}
-        in_app_only = {f"booking:{booking['id']}:attendance", f"order:{regular_id}:kitchen:picked_up"}
+        in_app_only = ready_keys | {f"booking:{booking['id']}:attendance", f"order:{regular_id}:kitchen:picked_up"}
         legacy_event = f"booking:{booking['id']}:kitchen:preparing"
         sent = []
         monkeypatch.setattr(email_notifications.mail_transport, "send",
@@ -184,29 +190,33 @@ def test_connected_system_workflow(db_engine, monkeypatch):
             queued = list(db.scalars(select(notifications.Notification).join(email_notifications.NotificationEmail)))
             assert {"reminder", "skip", "plan", "credit", "order"} <= {notice.kind for notice in queued}
             queued_keys = {notice.event_key for notice in queued}
-            assert ready_keys | {f"order:{regular_id}:confirmed"} <= queued_keys
+            assert f"order:{regular_id}:confirmed" in queued_keys
             assert not queued_keys & in_app_only
-            assert sum(notice.event_key in ready_keys for notice in queued) == 2
             reminder = next(notice for notice in queued if notice.kind == "reminder")
             email_notifications.deliver_notification(db, reminder.id, clock[0])
             assert db.get(email_notifications.NotificationEmail, reminder.id).status == "cancelled"
+            ready = list(db.scalars(select(notifications.Notification)
+                                   .where(notifications.Notification.event_key.in_(ready_keys))))
+            assert {notice.event_key for notice in ready} == ready_keys and len(ready) == 2
+            assert any("ready for pickup" in notice.message for notice in ready)
             customer_id = db.scalar(select(Customer.id).where(Customer.email == buyer_data["email"]))
             now = datetime.now(timezone.utc)
             notifications.emit(db, customer_id, legacy_event, "order", "Old kitchen update", "Preparing.", now)
+            for notice in ready:
+                db.add(email_notifications.NotificationEmail(notification_id=notice.id, recipient=buyer_data["email"],
+                                                            next_attempt_at=now))
             db.commit()
             legacy_id = db.scalar(select(notifications.Notification.id).where(notifications.Notification.event_key == legacy_event))
             delivery_time = datetime.now(timezone.utc) + timedelta(seconds=1)
-            email_notifications.deliver_notification(db, legacy_id, delivery_time)
-            assert db.get(email_notifications.NotificationEmail, legacy_id).status == "cancelled"
-            for notice in queued:
-                if notice.event_key in ready_keys:
-                    email_notifications.deliver_notification(db, notice.id, delivery_time)
-                    email_notifications.deliver_notification(db, notice.id, delivery_time)
-                    assert db.get(email_notifications.NotificationEmail, notice.id).status == "sent"
-            assert len(sent) == 2
-            assert all(recipient == buyer_data["email"] and subject == "Your MealNexus meal is ready"
-                       for recipient, subject, _ in sent)
-            assert any("ready for pickup" in body for _, _, body in sent)
+            for notice_id in (legacy_id, *(notice.id for notice in ready)):
+                email_notifications.deliver_notification(db, notice_id, delivery_time)
+                assert db.get(email_notifications.NotificationEmail, notice_id).status == "cancelled"
+            assert not sent
+            payment = next(notice for notice in queued if notice.event_key == f"order:{regular_id}:confirmed")
+            email_notifications.deliver_notification(db, payment.id, delivery_time)
+            assert db.get(email_notifications.NotificationEmail, payment.id).status == "sent"
+            assert len(sent) == 1 and sent[0][0] == buyer_data["email"]
+            assert "Regular order payment confirmed" in sent[0][2]
         inbox=buyer.get("/api/customer/notifications").json()
         assert inbox["unread"] > 0
         with Session(db_engine) as db:

@@ -104,7 +104,7 @@ def kitchen_notice(db, kind, record, subscription, task, known=None):
             "tiffin": "Your tiffin meal is prepared for delivery.",
         }[service_mode(kind, record)]
         emit(db, customer_id, f"{kind}:{record.id}:kitchen:ready", "order", f"Meal ready · {reference}",
-             ready_message, task.updated_at, known)
+             ready_message, task.updated_at, known, email=False)
 
 
 def subscription_payment_notice(db, row, known=None):
