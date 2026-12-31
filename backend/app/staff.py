@@ -20,7 +20,7 @@ from .timings import service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api")
 Source = Literal["booking", "order"]
-KitchenStatus = Literal["preparing", "ready", "completed"]
+PREPARED_STATUSES = ("ready", "completed")
 
 
 class KitchenTask(Base):
@@ -68,7 +68,7 @@ class AttendancePass(Base):
 
 class KitchenUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: KitchenStatus
+    status: Literal["ready"]
 
 
 class HandoverInput(BaseModel):
@@ -170,8 +170,13 @@ def record_task(db, kind, record_id, account):
     return task
 
 
+def is_prepared(task):
+    return task is not None and task.status in PREPARED_STATUSES
+
+
 def task_state(task):
     return {"kitchen_status": task.status if task else "pending",
+            "prepared": is_prepared(task),
             "handover_status": task.handover_status if task else None,
             "problem_reason": task.problem_reason if task else None}
 
@@ -232,18 +237,12 @@ def update_kitchen(kind: Source, record_id: int, data: KitchenUpdate,
     if not eligible_source(db, kind, record, subscription, now_ist().date()):
         raise HTTPException(409, "A committed order for today is required.")
     existing = task_for(db, kind, record_id)
-    status = existing.status if existing else "pending"
-    if status == data.status:
+    if is_prepared(existing):
         return task_state(existing)
-    transitions = {"pending": "preparing", "preparing": "ready", "ready": "completed"}
-    if transitions.get(status) != data.status:
-        raise HTTPException(409, "Follow Pending → Preparing → Ready → Completed.")
-    if data.status == "completed" and service_mode(kind, record) != "dine_in":
-        raise HTTPException(409, "Complete this order using the handover workflow.")
-    task = record_task(db, kind, record_id, account)
+    task = existing or record_task(db, kind, record_id, account)
     task.status = data.status
     task.updated_at, task.updated_by = datetime.now(timezone.utc), account.id
-    if data.status == "ready" and service_mode(kind, record) == "takeaway":
+    if service_mode(kind, record) == "takeaway":
         task.pickup_code = "PK-" + secrets.token_hex(6).upper()
     from .notifications import kitchen_notice
     kitchen_notice(db, kind, record, subscription, task)
@@ -359,7 +358,7 @@ def handover(kind: Source, record_id: int, data: HandoverInput,
         raise HTTPException(409, "A committed order for today is required.")
     mode = service_mode(kind, record)
     task = task_for(db, kind, record_id)
-    if not task or task.status not in ("ready", "completed"):
+    if not is_prepared(task):
         raise HTTPException(409, "Kitchen preparation must be ready first.")
     now = datetime.now(timezone.utc)
     if data.action == "pickup":

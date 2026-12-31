@@ -100,8 +100,7 @@ def test_service_preference_workflow(db_engine, monkeypatch):
         tiffin = queue[0]
         assert tiffin["service_mode"] == "tiffin" and tiffin["delivery_address"] == changed_address
         assert buyer.post(f"/api/customer/attendance/{tiffin['id']}/qr").status_code == 409
-        for status in ("preparing", "ready"):
-            assert worker.post(f"/api/staff/kitchen/booking/{tiffin['id']}", json={"status": status}).status_code == 200
+        assert worker.post(f"/api/staff/kitchen/booking/{tiffin['id']}", json={"status": "ready"}).json()["prepared"]
         for action, expected in (("dispatch", "dispatched"), ("deliver", "delivered")):
             assert worker.post(f"/api/staff/handover/booking/{tiffin['id']}", json={"action": action}).json()["handover_status"] == expected
         assert buyer.get("/api/customer/dashboard").json()["today_meal"]["handover_status"] == "delivered"
@@ -109,8 +108,7 @@ def test_service_preference_workflow(db_engine, monkeypatch):
         meals.scheduler_tick()
         takeaway = worker.get("/api/staff/queue").json()["orders"][0]
         assert takeaway["service_mode"] == "takeaway" and takeaway["delivery_address"] is None
-        for status in ("preparing", "ready"):
-            assert worker.post(f"/api/staff/kitchen/booking/{takeaway['id']}", json={"status": status}).status_code == 200
+        assert worker.post(f"/api/staff/kitchen/booking/{takeaway['id']}", json={"status": "ready"}).json()["prepared"]
         pickup = calendar_day(second_day)["pickup_code"]
         assert worker.post(f"/api/staff/handover/booking/{takeaway['id']}", json={"action": "pickup", "pickup_code": pickup}).json()["handover_status"] == "picked_up"
         clock[0] = datetime.combine(skipped_day, time(11, 1), IST)

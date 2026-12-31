@@ -178,6 +178,17 @@ def reminder_current(db, notice, now):
                 and aware(booking.cutoff_at) >= now)
 
 
+def staff_event_allows_email(event_key):
+    """Suppress obsolete kitchen and attendance emails already in the outbox."""
+    parts = event_key.split(":")
+    if parts[0] in ("booking", "order"):
+        if len(parts) == 4 and parts[2] == "kitchen":
+            return parts[3] == "ready"
+        if len(parts) == 3 and parts[2] == "attendance":
+            return False
+    return True
+
+
 def deliver_notification(db, notification_id, now):
     row = db.scalar(select(NotificationEmail).where(
         NotificationEmail.notification_id == notification_id, NotificationEmail.status == "pending",
@@ -187,7 +198,7 @@ def deliver_notification(db, notification_id, now):
     notice = db.get(Notification, row.notification_id)
     account = db.get(Customer, notice.customer_id)
     if (not eligible(account, notice.created_at) or account.email != row.recipient
-            or not reminder_current(db, notice, now)):
+            or not staff_event_allows_email(notice.event_key) or not reminder_current(db, notice, now)):
         row.status = "cancelled"
         db.commit()
         return
@@ -195,7 +206,8 @@ def deliver_notification(db, notification_id, now):
     row.last_attempt_at = now
     try:
         message_id = f"<mealnexus-notification-{notice.id}@{mail_transport.sender_domain()}>"
-        mail_transport.send(row.recipient, "MealNexus notification",
+        subject = "Your MealNexus meal is ready" if notice.event_key.endswith(":kitchen:ready") else "MealNexus notification"
+        mail_transport.send(row.recipient, subject,
                             notice.title + "\n" + notice.message + "\n\nView notifications: " +
                             mail_transport.link("/customer/notifications"), message_id=message_id)
     except (OSError, smtplib.SMTPException, ValueError):

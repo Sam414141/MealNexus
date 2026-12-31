@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { useToast, useToastMessage } from '../feedback/ToastProvider'
-import { Link, NavLink } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, ClipboardCheck, PackageCheck, Utensils } from 'lucide-react'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
@@ -12,7 +12,6 @@ import '../customer/subscriptions.css'
 import './staff.css'
 
 const modes = { dine_in: 'Dine-in', takeaway: 'Takeaway', tiffin: 'Tiffin' }
-const kitchenLabels = { pending: 'Pending', preparing: 'Preparing', ready: 'Ready', completed: 'Completed' }
 const handoverLabels = { picked_up: 'Picked up', dispatched: 'Dispatched', delivered: 'Delivered', problem: 'Problem recorded' }
 
 function StaffShell({ staff, children }) {
@@ -31,10 +30,11 @@ function Loading({ title, error, refresh }) {
     {error && <button onClick={refresh}>Try again</button>}</main>
 }
 
-function OrderSummary({ order }) {
+function OrderSummary({ order, showPreparation = false }) {
   return <div className="staff-order-summary">
     <div className="staff-order-tags"><b>{order.reference}</b><span className="staff-mode">{order.kind === 'booking' ? 'Subscription' : 'Regular paid'} · {modes[order.service_mode]}</span>
-      <span className={'staff-status status-' + order.kitchen_status}>{kitchenLabels[order.kitchen_status]}</span>
+      {showPreparation && <span className={'staff-status ' + (order.prepared ? 'status-prepared' : 'status-to-prepare')}>
+        {order.prepared ? 'Prepared' : 'To prepare'}</span>}
       {order.handover_status && <span className={'staff-status status-' + order.handover_status}>{handoverLabels[order.handover_status]}</span>}</div>
     <p>{order.customer_name} · {order.items.join(', ') || 'Lunch menu pending'}{order.total_rupees ? ' · ' + rupees(order.total_rupees) + ' paid' : ''}</p>
     {order.instructions && <small>Instructions: {order.instructions}</small>}
@@ -49,16 +49,15 @@ export function KitchenQueue() {
   const showNotice = useToastMessage()
   const orders = data?.orders || []
   const subscriptionCount = orders.filter(row => row.kind === 'booking').length
-  const waiting = orders.filter(row => ['pending', 'preparing'].includes(row.kitchen_status)).length
-  const ready = orders.filter(row => row.kitchen_status === 'ready' && row.handover_status !== 'problem').length
+  const prepared = orders.filter(row => row.prepared).length
 
-  async function update(order, status) {
+  async function markPrepared(order) {
     setBusy(order.reference)
     setError('')
     try {
-      const { data: result } = await api.post('/staff/kitchen/' + order.kind + '/' + order.id, { status })
+      const { data: result } = await api.post('/staff/kitchen/' + order.kind + '/' + order.id, { status: 'ready' })
       setData(current => ({ ...current, orders: current.orders.map(row => row.reference === order.reference ? { ...row, ...result } : row) }))
-      showNotice(order.reference + ' · ' + kitchenLabels[result.kitchen_status])
+      showNotice(order.reference + ' marked prepared.')
     } catch (err) {
       handleError(err)
     } finally {
@@ -68,26 +67,25 @@ export function KitchenQueue() {
 
   if (!data) return <Loading title="Kitchen Preparation Queue" error={error} refresh={refresh} />
   return <StaffShell staff={data.staff}>
-    <div className="staff-heading staff-kitchen-heading"><div><h1>Kitchen Preparation Queue</h1><p>Committed orders for {formatDate(data.today)} <span className="staff-kitchen-workflow">· Pending → Preparing → Ready → Completed</span></p>
+    <div className="staff-heading staff-kitchen-heading"><div><h1>Kitchen Preparation Queue</h1><p>Confirmed meals for {formatDate(data.today)}</p>
       <p>Lunch service {data.service_time} – {data.service_end} IST · Cancellation cutoff {data.cutoff} IST</p></div>
       <button className="action-outline" onClick={refresh} disabled={busy !== null}>Refresh</button></div>
-    {!data.menu_available && <div className="staff-warning"><AlertCircle size={18} />Subscription lunch menu is missing or unpublished. Committed orders remain visible.</div>}
+    {subscriptionCount > 0 && !data.menu_available && <div className="staff-warning"><AlertCircle size={18} />Today's subscription lunch menu is missing or unpublished.</div>}
     <div className="staff-stats">
-      <section><small>Committed orders today</small><strong>{orders.length}</strong><p>{subscriptionCount} subscription · {orders.length - subscriptionCount} regular paid</p></section>
-      <section><small>Pending / Preparing</small><strong>{waiting}</strong></section>
-      <section><small>Ready for service / handover</small><strong>{ready}</strong></section>
-      <section className="staff-forecast"><small>Tentative tomorrow forecast</small><strong>{data.tomorrow_forecast}</strong></section>
+      <section><small>Confirmed today</small><strong>{orders.length}</strong><p>{subscriptionCount} subscription · {orders.length - subscriptionCount} regular paid</p></section>
+      <section><small>To prepare</small><strong>{orders.length - prepared}</strong></section>
+      <section><small>Prepared</small><strong>{prepared}</strong></section>
     </div>
-    <section className="staff-panel"><div className="staff-heading"><h2>Today's committed orders</h2><small>One entry per committed order</small></div>
+    <section className="staff-panel"><h2>Today's confirmed meals</h2>
+      {orders.length > 0 && <p>Check Prepared once each meal is ready.</p>}
       {error && <p className="staff-error">{error}</p>}
-      {!orders.length ? <p>No committed orders yet.</p> : <ul className="staff-orders">
+      {!orders.length ? <p>No confirmed meals yet.</p> : <ul className="staff-orders">
         {orders.map(order => <li key={order.reference}><OrderSummary order={order} />
-          <div className="staff-order-action">
-            {order.kitchen_status === 'pending' && <button className="action-primary" disabled={!!busy} onClick={() => update(order, 'preparing')}>Mark Preparing</button>}
-            {order.kitchen_status === 'preparing' && <button className="action-primary" disabled={!!busy} onClick={() => update(order, 'ready')}>Mark Ready</button>}
-            {order.kitchen_status === 'ready' && order.service_mode === 'dine_in' && <button className="action-primary" disabled={!!busy} onClick={() => update(order, 'completed')}>Mark Completed</button>}
-            {order.kitchen_status === 'ready' && order.service_mode !== 'dine_in' && <Link className="action-outline" to="/staff/handover">Go to Handover</Link>}
-          </div></li>)}
+          <label className="staff-prepared">
+            <input type="checkbox" aria-label={'Prepared for ' + order.reference} checked={order.prepared}
+              disabled={busy !== null || order.prepared} onChange={() => markPrepared(order)} />
+            {busy === order.reference ? 'Saving…' : 'Prepared'}
+          </label></li>)}
       </ul>}
     </section>
   </StaffShell>
@@ -232,8 +230,8 @@ export function Handover() {
     {error && <p className="staff-error">{error}</p>}
     <section className="staff-panel"><h2>Takeaway Counter Pickups</h2>
       {!pickups.length ? <p>No takeaway pickups for today.</p> : <ul className="staff-orders">{pickups.map(order => <li key={order.reference}>
-        <OrderSummary order={order} />
-        <div>{order.kitchen_status === 'ready' && !order.handover_status ? <form className="staff-pickup" onSubmit={e => { e.preventDefault(); perform(order, 'pickup') }}>
+        <OrderSummary order={order} showPreparation />
+        <div>{order.prepared && !order.handover_status ? <form className="staff-pickup" onSubmit={e => { e.preventDefault(); perform(order, 'pickup') }}>
           <label>Pickup code<input aria-label={'Pickup code for ' + order.reference} required maxLength={32} value={codes[order.reference] || ''} onChange={e => setCodes({ ...codes, [order.reference]: e.target.value })} /></label>
           <button className="action-primary" disabled={!!busy || !codes[order.reference]?.trim()}>Confirm Pickup</button></form> :
           <small>{order.handover_status === 'picked_up' ? 'Pickup confirmed' : 'Available once kitchen is ready'}</small>}</div>
@@ -241,10 +239,10 @@ export function Handover() {
     </section>
     <section className="staff-panel"><h2>Tiffin Delivery Handover</h2>
       {!tiffins.length ? <p>No committed tiffin deliveries today.</p> : <ul className="staff-orders">{tiffins.map(order => <li key={order.reference}>
-        <OrderSummary order={order} /><div className="staff-order-action">
-          {order.kitchen_status === 'ready' && !order.handover_status && <button className="action-primary" disabled={!!busy} onClick={() => perform(order, 'dispatch')}>Mark Dispatched</button>}
+        <OrderSummary order={order} showPreparation /><div className="staff-order-action">
+          {order.prepared && !order.handover_status && <button className="action-primary" disabled={!!busy} onClick={() => perform(order, 'dispatch')}>Mark Dispatched</button>}
           {order.handover_status === 'dispatched' && <button className="action-primary" disabled={!!busy} onClick={() => perform(order, 'deliver')}>Mark Delivered</button>}
-          {order.kitchen_status === 'ready' && [null, 'dispatched'].includes(order.handover_status) && <button className="action-outline" disabled={!!busy} onClick={() => setProblem(order.reference)}>Record Problem</button>}
+          {order.prepared && [null, 'dispatched'].includes(order.handover_status) && <button className="action-outline" disabled={!!busy} onClick={() => setProblem(order.reference)}>Record Problem</button>}
           {problem === order.reference && <form onSubmit={e => { e.preventDefault(); perform(order, 'problem') }}><label>Problem reason<textarea required maxLength={300}
             value={reasons[order.reference] || ''} onChange={e => setReasons({ ...reasons, [order.reference]: e.target.value })} /></label>
             <button className="action-outline" disabled={!!busy || !reasons[order.reference]?.trim()}>Confirm problem</button></form>}

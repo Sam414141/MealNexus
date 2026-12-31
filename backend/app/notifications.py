@@ -12,7 +12,7 @@ from .accounts import Customer, allow_write, database_session
 from .database import Base
 from .food import RegularOrder
 from .meals import CreditEntry, MealBooking, aware, now_ist, remaining_credits
-from .staff import KitchenTask, MealAttendance
+from .staff import KitchenTask, MealAttendance, service_mode
 from .subscriptions import Subscription, customer_account
 from .timings import lock_timings
 
@@ -92,11 +92,19 @@ def service_alerts(db, subscription, now, known=None):
 def kitchen_notice(db, kind, record, subscription, task, known=None):
     customer_id = subscription.customer_id if kind == "booking" else record.customer_id
     reference = f"MN-{record.id}" if kind == "booking" else f"ORD-{record.id}"
-    status = task.handover_status or task.status
-    label = status.replace("_", " ").capitalize()
-    occurred_at = task.handover_at if task.handover_status else task.updated_at
-    emit(db, customer_id, f"{kind}:{record.id}:kitchen:{status}", "order", f"Lunch status · {reference}",
-         f"{reference}: {label}.", occurred_at or task.updated_at, known)
+    if task.handover_status:
+        status = task.handover_status
+        label = status.replace("_", " ").capitalize()
+        emit(db, customer_id, f"{kind}:{record.id}:kitchen:{status}", "order", f"Lunch status · {reference}",
+             f"{reference}: {label}.", task.handover_at or task.updated_at, known, email=False)
+    elif task.status == "ready":
+        ready_message = {
+            "dine_in": "Your dine-in meal is prepared.",
+            "takeaway": "Your meal is ready for pickup. Find your pickup code in Meal History.",
+            "tiffin": "Your tiffin meal is prepared for delivery.",
+        }[service_mode(kind, record)]
+        emit(db, customer_id, f"{kind}:{record.id}:kitchen:ready", "order", f"Meal ready · {reference}",
+             ready_message, task.updated_at, known)
 
 
 def subscription_payment_notice(db, row, known=None):
@@ -143,7 +151,7 @@ def regular_payment_notice(db, row, known=None):
 
 def attendance_notice(db, subscription, booking, row, known=None):
     emit(db, subscription.customer_id, f"booking:{booking.id}:attendance", "order", "Attendance verified",
-         f"Your lunch attendance for MN-{booking.id} was verified.", row.verified_at, known)
+         f"Your lunch attendance for MN-{booking.id} was verified.", row.verified_at, known, email=False)
 
 
 def sync_customer(db, customer_id, now):

@@ -255,8 +255,7 @@ def test_regular_order_service_end(db_engine, monkeypatch):
         assert buyer.post(f"/api/customer/orders/{online}/cancel").status_code == 409
         payment.update(status="captured", captured=True)
         assert buyer.post(f"/api/customer/orders/{online}/resume-payment").json()["payment_status"] == "paid"
-        for status in ("preparing", "ready"):
-            assert worker.post(f"/api/staff/kitchen/order/{paid}", json={"status": status}).status_code == 200
+        assert worker.post(f"/api/staff/kitchen/order/{paid}", json={"status": "ready"}).json()["prepared"]
         order = next(row for row in buyer.get("/api/customer/history").json()["orders"] if row["id"] == paid)
         assert worker.post(f"/api/staff/handover/order/{paid}", json={"action": "pickup", "pickup_code": order["pickup_code"]}).status_code == 200
 
