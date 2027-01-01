@@ -236,8 +236,8 @@ def kitchen_queue(account: Customer = Depends(staff_account), db: Session = Depe
     versions = timing_versions(db)
     start, end = timing_for(today, versions)
     _, _, cutoff = service_window(today, versions)
-    menu = menu_for(db, today)
-    lunch_items = [item["name"] for item in menu_items(db, menu) if item["available"] and item["subscription_lunch"]]
+    menu = menu_for(db, today, "subscription")
+    lunch_items = [item["name"] for item in menu_items(db, menu) if item["available"]]
     records = [source_detail(db, kind, record, customer, lunch_items)
                for kind, record, _, customer in confirmed_kitchen_sources(db, today)]
     forecast = list(db.scalars(select(MealBooking).join(Subscription).where(

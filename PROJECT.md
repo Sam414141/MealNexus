@@ -66,7 +66,7 @@
 - Staff see today's confirmed meals and can check Prepared individually or confirm Mark all as ready. Meal preparation, attendance and handover notices stay in the app. Bulk readiness passed PostgreSQL and responsive browser checks.
 - Published add-on cards keep their grid columns and show the whole dish photo. The admin add-on preview uses the same photo fit.
 
-- Cart draft survives switching between Order Food and Daily Menu for the same account and meal date. It clears after checkout.
+- Customers browse subscription and regular meals in one Menu and order regular dishes from its cart. The API restricts subscription meals and photos to active subscribers. Admins publish each menu type separately. Migration 0017 preserves published regular dishes and copies previously flagged subscription items into their own publication.
 - Admin dish selection and availability checkboxes have 44 px touch targets. Frontend lint, 48 tests, build and seven browser checks passed.
 
 - The Windows demo launcher starts a stable localhost preview and optionally repoints Wi-Fi HTTPS and API origins when the address changes. Forwarding headers use the actual preview connection.

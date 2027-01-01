@@ -12,11 +12,16 @@ import '../customer/subscriptions.css'
 import '../customer/food.css'
 
 const categories = ['Thali', 'Curry', 'Dal & Rice', 'Breads & Sides', 'Beverage']
+const menuLabels = { subscription: 'Subscription Menu', regular: 'Regular Menu' }
 const blankItem = { name: '', description: '', category: 'Thali', price_rupees: '', subscription_lunch: false }
 
 export function MenuAdmin() {
   const [date, setDate] = useState('')
-  const { data, setData, error, setError, handleError, refresh } = usePortalData('/admin/menu' + (date ? '?service_date=' + date : ''), 'admin')
+  const [menuType, setMenuType] = useState('regular')
+  const menuLabel = menuLabels[menuType]
+  const params = new URLSearchParams({ menu_type: menuType })
+  if (date) params.set('service_date', date)
+  const { data, setData, error, setError, handleError, refresh } = usePortalData('/admin/menu?' + params, 'admin')
   const [selected, setSelected] = useState([])
   const [unavailable, setUnavailable] = useState([])
   const [editing, setEditing] = useState(null)
@@ -28,7 +33,7 @@ export function MenuAdmin() {
   const [readingPhoto, setReadingPhoto] = useState(false)
   const photoInputRef = useRef(null)
   const showNotice = useToastMessage()
-  const serviceDate = data?.service_date || date
+  const publishedItems = data?.items
   const photoStatus = typeof photoData === 'string'
     ? (savedPhotoUrl ? 'replaced' : 'new')
     : photoData === null
@@ -36,11 +41,9 @@ export function MenuAdmin() {
       : (savedPhotoUrl ? 'saved' : 'empty')
 
   useEffect(() => {
-    if (data) {
-      setSelected(data.items.map(item => item.id))
-      setUnavailable(data.items.filter(item => !item.available).map(item => item.id))
-    }
-  }, [serviceDate, data?.published])
+    setSelected(publishedItems?.map(item => item.id) || [])
+    setUnavailable(publishedItems?.filter(item => !item.available).map(item => item.id) || [])
+  }, [publishedItems])
 
   function edit(item) {
     const existingUrl = foodPhotoUrl(item?.photo_id)
@@ -116,10 +119,10 @@ export function MenuAdmin() {
     setError('')
     try {
       const { data: result } = await api.post('/admin/menu/publish', {
-        service_date: data.service_date, item_ids: selected, unavailable_ids: unavailable,
+        service_date: data.service_date, menu_type: menuType, item_ids: selected, unavailable_ids: unavailable,
       })
       setData(current => ({ ...current, published: true, items: result.items }))
-      showNotice('Daily menu published.')
+      showNotice(menuLabel + ' published.')
     } catch (err) {
       handleError(err)
     } finally {
@@ -127,7 +130,7 @@ export function MenuAdmin() {
     }
   }
 
-  if (!data) return <main className="portal-loading"><h1>Menu &amp; Daily Menu Management</h1>
+  if (!data || data.menu_type !== menuType || (date && data.service_date !== date)) return <main className="portal-loading"><h1>Menu Management</h1>
     <p role="status">{error || 'Loading menu editor…'}</p>{error && <button onClick={refresh}>Try again</button>}</main>
 
   function include(id, checked) {
@@ -137,7 +140,7 @@ export function MenuAdmin() {
 
   return <div className="portal subscription-portal"><AdminSidebar admin={data.admin} />
     <main className="portal-main food-portal">
-      <header className="portal-heading"><div><h1>Menu &amp; Daily Menu Management</h1><p>Manage food catalog items and publish dated lunch menus.</p></div>
+      <header className="portal-heading"><div><h1>Menu Management</h1><p>Publish subscription meals and regular dishes separately for each date.</p></div>
         <button className="action-primary" disabled={busy || readingPhoto} onClick={() => edit(null)}>Add food item</button></header>
       {editing !== null && <section><h2>{editing === 'new' ? 'Add food item' : 'Edit food item'}</h2>
         <form className="food-editor" onSubmit={save}>
@@ -153,7 +156,7 @@ export function MenuAdmin() {
               name={draft.name}
               category={draft.category}
               priceRupees={draft.price_rupees}
-              subscriptionLunch={draft.subscription_lunch}
+              subscriptionLunch={menuType === 'subscription'}
               status={photoStatus}
               busy={busy || readingPhoto}
               onReplace={chooseNewPhoto}
@@ -161,10 +164,21 @@ export function MenuAdmin() {
               onUndo={savedPhotoUrl && photoData !== undefined ? restoreSavedPhoto : undefined}
             />
           </div>
-          <label className="food-checkbox"><input type="checkbox" checked={draft.subscription_lunch} onChange={e => setDraft({ ...draft, subscription_lunch: e.target.checked })} />Subscription lunch item</label>
           <div className="food-editor-actions"><button type="button" className="action-outline" disabled={busy || readingPhoto} onClick={() => setEditing(null)}>Cancel</button>
             <button className="action-primary" disabled={busy || readingPhoto}>Save food item</button></div>
         </form></section>}
+      <section className="food-publish"><h2>Publication settings</h2>
+        <div className="food-editor">
+          <label>Menu type<select value={menuType} disabled={busy || readingPhoto} onChange={e => {
+            setMenuType(e.target.value); setEditing(null)
+          }}>
+            {Object.entries(menuLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+          </select></label>
+          <label>Target date<input type="date" value={data.service_date} min={data.today} disabled={busy || readingPhoto} onChange={e => {
+            if (e.target.value) { setDate(e.target.value); setEditing(null) }
+          }} /></label>
+        </div>
+      </section>
       <div className="food-admin-layout"><section><h2>Food item catalog</h2>
         {!data.catalog.length ? <p>Add your first food item.</p> : <ResponsiveTable columns={['Dish', 'Category', 'Price', 'Include', 'Available', 'Action']}>{data.catalog.map(item => <tr key={item.id}><td><div className="food-catalog-dish"><FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-catalog-photo" iconSize={18} />{item.name}</div></td><td>{item.category}</td><td>{rupees(item.price_rupees)}</td>
             <td><label className="food-catalog-checkbox">
@@ -175,14 +189,11 @@ export function MenuAdmin() {
                 disabled={busy || !selected.includes(item.id)} onChange={e => setUnavailable(previous => e.target.checked ? previous.filter(id => id !== item.id) : [...previous, item.id])} />
             </label></td>
             <td><button className="action-outline" disabled={busy || readingPhoto} onClick={() => edit(item)}>Edit</button></td></tr>)}</ResponsiveTable>}
-      </section><section className="food-publish"><h2>Daily menu preview</h2>
+      </section><section className="food-publish"><h2>{menuLabel}</h2>
         <span className={'payment-status ' + (data.published ? 'paid' : 'pending')}>{data.published ? 'Published' : 'Unpublished'}</span>
-        <label>Target date<input type="date" value={data.service_date} min={data.today} disabled={busy || readingPhoto} onChange={e => {
-          if (e.target.value) { setDate(e.target.value); setEditing(null) }
-        }} /></label>
         <p>{selected.length} selected · {selected.length - unavailable.length} available</p>
         <button className="action-primary" disabled={busy || !selected.length || data.service_date < data.today} onClick={publish}>
-          {data.published ? 'Update / Republish Daily Menu' : 'Publish Daily Menu'}</button>
+          {(data.published ? 'Republish ' : 'Publish ') + menuLabel}</button>
         {error && <p className="checkout-error">{error}</p>}
       </section></div>
     </main>
