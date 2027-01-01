@@ -65,17 +65,25 @@ def start_api(args, lan_origin, processes):
     # listener while connections from the previous Wi-Fi IP are in TIME_WAIT.
     server_code = """
 import sys
+import threading
 import uvicorn
 config = uvicorn.Config(
     'app.main:app', host='127.0.0.1', port=int(sys.argv[1]),
     proxy_headers=True, forwarded_allow_ips='127.0.0.1',
 )
+server = uvicorn.Server(config)
+
+def stop_when_launcher_closes():
+    sys.stdin.buffer.read(1)
+    server.should_exit = True
+
+threading.Thread(target=stop_when_launcher_closes, daemon=True).start()
 with config.bind_socket() as listener:
-    uvicorn.Server(config).run(sockets=[listener])
+    server.run(sockets=[listener])
 """
     api = subprocess.Popen(
         [sys.executable, "-c", server_code, str(args.api_port)],
-        cwd=ROOT / "backend", env=api_env,
+        cwd=ROOT / "backend", env=api_env, stdin=subprocess.PIPE,
     )
     processes.append(api)
     deadline = time.monotonic() + 45
@@ -115,10 +123,20 @@ def issue_certificate(ip, tls_dir, mkcert):
 
 def stop_preview(processes):
     for process in processes:
-        if process.poll() is None:
+        if process.stdin is not None:
+            # The Windows venv redirector can leave its Python child listening if terminated.
+            process.stdin.close()
+        elif process.poll() is None:
             process.terminate()
     for process in processes:
-        process.wait()
+        try:
+            process.wait(timeout=25)
+        except subprocess.TimeoutExpired:
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+            )
+            process.wait(timeout=5)
     processes.clear()
 
 
