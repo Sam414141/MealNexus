@@ -70,7 +70,8 @@ test('shows undo and unsaved status when a saved photo is replaced or removed', 
     onUndo: () => {},
   }))
   assert.match(removed, /Removed \(unsaved\)/)
-  assert.match(removed, /Mobile &amp; add-on crop \(4:3\)/)
+  assert.match(removed, /Daily Menu add-on \(4:3\)/)
+  assert.match(removed, /dish-crop-mobile dish-crop-addon/)
   assert.match(removed, /Choose photo/)
   assert.match(removed, /Restore saved photo/)
   assert.doesNotMatch(removed, /Remove photo/)

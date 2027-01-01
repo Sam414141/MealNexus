@@ -20,7 +20,7 @@ from .timings import service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api")
 Source = Literal["booking", "order"]
-KitchenStatus = Literal["preparing", "ready", "completed"]
+PREPARED_STATUSES = ("ready", "completed")
 
 
 class KitchenTask(Base):
@@ -68,7 +68,12 @@ class AttendancePass(Base):
 
 class KitchenUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: KitchenStatus
+    status: Literal["ready"]
+
+
+class KitchenBulkUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    service_date: date
 
 
 class HandoverInput(BaseModel):
@@ -139,10 +144,12 @@ def locked_source(db, kind, record_id):
         booking = db.get(MealBooking, record_id)
         if not booking:
             raise HTTPException(404, "Meal booking not found.")
-        subscription = db.scalar(select(Subscription).where(Subscription.id == booking.subscription_id).with_for_update())
+        subscription = db.scalar(select(Subscription).where(Subscription.id == booking.subscription_id)
+                                 .with_for_update().execution_options(populate_existing=True))
         db.refresh(booking)
         return booking, subscription
-    order = db.scalar(select(RegularOrder).where(RegularOrder.id == record_id).with_for_update())
+    order = db.scalar(select(RegularOrder).where(RegularOrder.id == record_id)
+                      .with_for_update().execution_options(populate_existing=True))
     if not order:
         raise HTTPException(404, "Regular order not found.")
     return order, None
@@ -170,8 +177,13 @@ def record_task(db, kind, record_id, account):
     return task
 
 
+def is_prepared(task):
+    return task is not None and task.status in PREPARED_STATUSES
+
+
 def task_state(task):
     return {"kitchen_status": task.status if task else "pending",
+            "prepared": is_prepared(task),
             "handover_status": task.handover_status if task else None,
             "problem_reason": task.problem_reason if task else None}
 
@@ -198,6 +210,26 @@ def source_detail(db, kind, record, customer, lunch_items):
     return result
 
 
+def confirmed_kitchen_sources(db, today, *, unprepared_only=False):
+    bookings = (select(MealBooking, Subscription, Customer)
+                .select_from(MealBooking).join(Subscription).join(Customer, Customer.id == Subscription.customer_id)
+                .where(MealBooking.service_date == today).order_by(MealBooking.id))
+    orders = (select(RegularOrder, Customer).join(Customer, Customer.id == RegularOrder.customer_id)
+              .where(RegularOrder.service_date == today, RegularOrder.confirmed_at.is_not(None),
+                     RegularOrder.cancelled_at.is_(None), RegularOrder.refund_approved_at.is_(None))
+              .order_by(RegularOrder.id))
+    if unprepared_only:
+        bookings = bookings.where(~select(KitchenTask.id).where(
+            KitchenTask.booking_id == MealBooking.id, KitchenTask.status.in_(PREPARED_STATUSES)).exists())
+        orders = orders.where(~select(KitchenTask.id).where(
+            KitchenTask.order_id == RegularOrder.id, KitchenTask.status.in_(PREPARED_STATUSES)).exists())
+    for booking, subscription, customer in db.execute(bookings):
+        if is_charged(db, booking, subscription, today):
+            yield "booking", booking, subscription, customer
+    for order, customer in db.execute(orders):
+        yield "order", order, None, customer
+
+
 @router.get("/staff/queue")
 def kitchen_queue(account: Customer = Depends(staff_account), db: Session = Depends(database_session)):
     today = now_ist().date()
@@ -206,16 +238,8 @@ def kitchen_queue(account: Customer = Depends(staff_account), db: Session = Depe
     _, _, cutoff = service_window(today, versions)
     menu = menu_for(db, today)
     lunch_items = [item["name"] for item in menu_items(db, menu) if item["available"] and item["subscription_lunch"]]
-    bookings = db.execute(select(MealBooking, Subscription, Customer)
-                          .select_from(MealBooking).join(Subscription).join(Customer, Customer.id == Subscription.customer_id)
-                          .where(MealBooking.service_date == today).order_by(MealBooking.id))
-    records = [source_detail(db, "booking", booking, customer, lunch_items)
-               for booking, subscription, customer in bookings if is_charged(db, booking, subscription, today)]
-    orders = db.execute(select(RegularOrder, Customer).join(Customer, Customer.id == RegularOrder.customer_id)
-                        .where(RegularOrder.service_date == today, RegularOrder.confirmed_at.is_not(None),
-                               RegularOrder.cancelled_at.is_(None), RegularOrder.refund_approved_at.is_(None))
-                        .order_by(RegularOrder.id))
-    records.extend(source_detail(db, "order", order, customer, lunch_items) for order, customer in orders)
+    records = [source_detail(db, kind, record, customer, lunch_items)
+               for kind, record, _, customer in confirmed_kitchen_sources(db, today)]
     forecast = list(db.scalars(select(MealBooking).join(Subscription).where(
         MealBooking.service_date == today + timedelta(days=1), MealBooking.skip_requested_at.is_(None),
         MealBooking.closed_at.is_(None), Subscription.confirmed_at.is_not(None), Subscription.refund_approved_at.is_(None),
@@ -225,30 +249,47 @@ def kitchen_queue(account: Customer = Depends(staff_account), db: Session = Depe
             "service_time": start, "service_end": end, "cutoff": cutoff.strftime("%H:%M")}
 
 
+def prepare_kitchen_task(db, kind, record, subscription, account):
+    task = record_task(db, kind, record.id, account)
+    if is_prepared(task):
+        return task, False
+    task.status = "ready"
+    task.updated_at, task.updated_by = datetime.now(timezone.utc), account.id
+    if service_mode(kind, record) == "takeaway":
+        task.pickup_code = "PK-" + secrets.token_hex(6).upper()
+    from .notifications import kitchen_notice
+    kitchen_notice(db, kind, record, subscription, task)
+    return task, True
+
+
 @router.post("/staff/kitchen/{kind}/{record_id}", dependencies=[Depends(allow_write)])
 def update_kitchen(kind: Source, record_id: int, data: KitchenUpdate,
                    account: Customer = Depends(staff_account), db: Session = Depends(database_session)):
     record, subscription = locked_source(db, kind, record_id)
     if not eligible_source(db, kind, record, subscription, now_ist().date()):
         raise HTTPException(409, "A committed order for today is required.")
-    existing = task_for(db, kind, record_id)
-    status = existing.status if existing else "pending"
-    if status == data.status:
-        return task_state(existing)
-    transitions = {"pending": "preparing", "preparing": "ready", "ready": "completed"}
-    if transitions.get(status) != data.status:
-        raise HTTPException(409, "Follow Pending → Preparing → Ready → Completed.")
-    if data.status == "completed" and service_mode(kind, record) != "dine_in":
-        raise HTTPException(409, "Complete this order using the handover workflow.")
-    task = record_task(db, kind, record_id, account)
-    task.status = data.status
-    task.updated_at, task.updated_by = datetime.now(timezone.utc), account.id
-    if data.status == "ready" and service_mode(kind, record) == "takeaway":
-        task.pickup_code = "PK-" + secrets.token_hex(6).upper()
-    from .notifications import kitchen_notice
-    kitchen_notice(db, kind, record, subscription, task)
+    task, _ = prepare_kitchen_task(db, kind, record, subscription, account)
     db.commit()
     return task_state(task)
+
+
+@router.post("/staff/kitchen/ready", dependencies=[Depends(allow_write)])
+def mark_all_kitchen_ready(data: KitchenBulkUpdate, account: Customer = Depends(staff_account),
+                           db: Session = Depends(database_session)):
+    today = now_ist().date()
+    if data.service_date != today:
+        raise HTTPException(409, "Refresh the queue for today's meals.")
+    # Bulk requests acquire the same parent locks in a consistent order.
+    targets = sorted((kind, subscription.id if subscription else record.id, record.id)
+                     for kind, record, subscription, _ in confirmed_kitchen_sources(db, today, unprepared_only=True))
+    marked = 0
+    for kind, _, record_id in targets:
+        record, subscription = locked_source(db, kind, record_id)
+        if eligible_source(db, kind, record, subscription, today):
+            _, changed = prepare_kitchen_task(db, kind, record, subscription, account)
+            marked += changed
+    db.commit()
+    return {"marked_ready": marked}
 
 
 @router.post("/staff/attendance/verify", dependencies=[Depends(allow_write)])
@@ -359,7 +400,7 @@ def handover(kind: Source, record_id: int, data: HandoverInput,
         raise HTTPException(409, "A committed order for today is required.")
     mode = service_mode(kind, record)
     task = task_for(db, kind, record_id)
-    if not task or task.status not in ("ready", "completed"):
+    if not is_prepared(task):
         raise HTTPException(409, "Kitchen preparation must be ready first.")
     now = datetime.now(timezone.utc)
     if data.action == "pickup":

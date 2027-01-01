@@ -62,6 +62,8 @@
 - Mobile checkout follow-up: long carts now show Review checkout until the order button is visible above the sticky bar. Verified quantity changes, counter checkout and the admin photo workflow in Chrome with synthetic data.
 - The meal calendar confirms the selected lunch or date range before recording a skip. Chrome checks verified confirmation, Cancel, and Escape.
 - Customers can undo an individual skip before its meal cutoff. If remaining credits are already reserved, an earlier restored lunch takes priority over a later provisional booking. The credit ledger settles at the normal cutoff.
+- Staff see today's confirmed meals and can check Prepared individually or confirm Mark all as ready. Meal preparation, attendance and handover notices stay in the app. Bulk readiness passed PostgreSQL and responsive browser checks.
+- Published add-on cards keep their grid columns and show the whole dish photo. The admin add-on preview uses the same photo fit.
 
 ## Key rules
 

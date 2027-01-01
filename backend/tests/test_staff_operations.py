@@ -99,6 +99,9 @@ def test_staff_workflow(db_engine, monkeypatch):
                 db.add(RegularOrderLine(order_id=order.id, food_item_id=food.id, name=food.name,
                                        quantity=1, unit_price_rupees=95))
                 order_ids.append(order.id)
+            worker_id = db.scalar(select(Customer.id).where(Customer.email == staff_data["email"]))
+            db.add(KitchenTask(booking_id=bookings["Delivery"], status="preparing", updated_by=worker_id,
+                               updated_at=now.astimezone(timezone.utc)))
             db.commit()
 
         queue = worker.get("/api/staff/queue")
@@ -107,8 +110,9 @@ def test_staff_workflow(db_engine, monkeypatch):
         assert not payload["menu_available"] and payload["tomorrow_forecast"] == 1
         assert {row["reference"] for row in payload["orders"]} == {
             f"MN-{bookings['Dining']}", f"MN-{bookings['Delivery']}", f"MN-{bookings['Problem']}", f"ORD-{order_ids[0]}"}
+        assert all(not row["prepared"] for row in payload["orders"])
 
-        def kitchen(kind, ident, status, client=worker):
+        def kitchen(kind, ident, status="ready", client=worker):
             return client.post(f"/api/staff/kitchen/{kind}/{ident}", json={"status": status})
 
         def verify(name, ident, client=worker, day=today):
@@ -116,9 +120,14 @@ def test_staff_workflow(db_engine, monkeypatch):
                 "customer": name, "booking_code": f"MN-{ident}", "service_date": day.isoformat()})
 
         dining = bookings["Dining"]
-        assert kitchen("booking", dining, "ready").status_code == 409
-        assert kitchen("booking", dining, "preparing", buyer).status_code == 403
-        assert kitchen("booking", dining, "preparing").status_code == 200
+        assert kitchen("booking", dining, client=buyer).status_code == 403
+        assert kitchen("booking", dining, "preparing").status_code == 422
+        assert kitchen("booking", dining, "completed").status_code == 422
+        assert kitchen("booking", bookings["Skipped"]).status_code == 409
+        assert kitchen("booking", bookings["Uncharged"]).status_code == 409
+        marked = kitchen("booking", dining)
+        assert marked.status_code == 200 and marked.json()["prepared"]
+        assert kitchen("booking", dining).json() == marked.json()
         assert verify("Wrong identity", dining).json()["result"] == "not_found"
         assert verify("Dining Fixture", dining, buyer).status_code == 403
         assert verify("Skipped Fixture", bookings["Skipped"]).json()["result"] == "cancelled"
@@ -128,30 +137,34 @@ def test_staff_workflow(db_engine, monkeypatch):
         assert verify(buyer_data["mobile"], dining).json()["result"] == "verified"
         assert verify("Dining Fixture", dining).json()["result"] == "already_verified"
         row = next(row for row in worker.get("/api/staff/queue").json()["orders"] if row["id"] == dining and row["kind"] == "booking")
-        assert row["kitchen_status"] == "preparing"
-        assert kitchen("booking", dining, "ready").status_code == 200
-        assert kitchen("booking", dining, "completed").status_code == 200
-        assert kitchen("order", order_ids[1], "preparing").status_code == 409
+        assert row["prepared"] and row["kitchen_status"] == "ready"
+        assert kitchen("order", order_ids[1]).status_code == 409
 
         def handover(kind, ident, action, **kwargs):
             return worker.post(f"/api/staff/handover/{kind}/{ident}", json={"action": action, **kwargs})
 
         paid_order = order_ids[0]
         assert handover("order", paid_order, "pickup", pickup_code="wrong").status_code == 409
-        assert kitchen("order", paid_order, "preparing").status_code == 200
-        assert kitchen("order", paid_order, "ready").status_code == 200
-        assert kitchen("order", paid_order, "completed").status_code == 409
+        bulk = "/api/staff/kitchen/ready"
+        date_body = {"service_date": today.isoformat()}
+        assert buyer.post(bulk, json=date_body).status_code == 403
+        assert worker.post(bulk, json=date_body, headers={"Origin": "https://untrusted.invalid"}).status_code == 403
+        assert worker.post(bulk, json={"service_date": str(today + timedelta(days=1))}).status_code == 409
+        assert worker.post(bulk, json=date_body).json() == {"marked_ready": 3}
+        assert worker.post(bulk, json=date_body).json() == {"marked_ready": 0}
+        assert all(row["prepared"] for row in worker.get("/api/staff/queue").json()["orders"])
         history = buyer.get("/api/customer/history").json()
         receipt = next(row for row in history["orders"] if row["id"] == paid_order)
         code = receipt["pickup_code"]
         assert code.startswith("PK-") and code not in worker.get("/api/staff/queue").text
+        assert kitchen("order", paid_order).json()["prepared"]
+        repeated = buyer.get("/api/customer/history").json()["orders"]
+        assert next(row for row in repeated if row["id"] == paid_order)["pickup_code"] == code
         assert handover("order", paid_order, "pickup", pickup_code="wrong").status_code == 400
         assert handover("order", paid_order, "pickup", pickup_code=code).json()["handover_status"] == "picked_up"
+        assert kitchen("order", paid_order).json()["kitchen_status"] == "completed"
         assert handover("order", paid_order, "pickup", pickup_code=code).json()["handover_status"] == "picked_up"
 
-        for name in ("Delivery", "Problem"):
-            assert kitchen("booking", bookings[name], "preparing").status_code == 200
-            assert kitchen("booking", bookings[name], "ready").status_code == 200
         assert handover("booking", bookings["Delivery"], "deliver").status_code == 409
         assert handover("booking", bookings["Delivery"], "dispatch").json()["handover_status"] == "dispatched"
         assert handover("booking", bookings["Delivery"], "deliver").json()["handover_status"] == "delivered"

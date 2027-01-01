@@ -14,7 +14,7 @@ from .database import Base
 from .delivery import DeliveryPincode, DeliveryPincodeInput
 from .food import RegularOrder, ordering_open
 from .meals import CreditEntry, IST, MealBooking, aware, correction_allowed, now_ist
-from .staff import KitchenTask, MealAttendance
+from .staff import PREPARED_STATUSES, KitchenTask, MealAttendance
 from .subscriptions import (MealPlan, Subscription, SubscriptionPaymentRequest, admin_account,
                             describe, local_today, plan_terms, payment_request_conflict)
 from .timings import CUTOFF_HOURS, MealTiming, lock_timings, service_window, timing_for, timing_versions
@@ -489,12 +489,12 @@ def overview(account: Customer = Depends(admin_account), db: Session = Depends(d
     pending_lunch = db.scalar(select(func.count()).select_from(MealBooking).where(
         MealBooking.service_date == today, MealBooking.id.in_(charged_bookings()),
         ~MealBooking.id.in_(select(KitchenTask.booking_id).where(KitchenTask.booking_id.is_not(None),
-                                                               KitchenTask.status == "completed"))))
+                                                               KitchenTask.status.in_(PREPARED_STATUSES)))))
     pending_orders = db.scalar(select(func.count()).select_from(RegularOrder).where(
         RegularOrder.service_date == today, RegularOrder.confirmed_at.is_not(None), RegularOrder.cancelled_at.is_(None),
         RegularOrder.refund_approved_at.is_(None),
         ~RegularOrder.id.in_(select(KitchenTask.order_id).where(KitchenTask.order_id.is_not(None),
-                                                              KitchenTask.status == "completed"))))
+                                                              KitchenTask.status.in_(PREPARED_STATUSES)))))
     low_stock = db.scalars(select(InventoryItem).where(InventoryItem.quantity <= InventoryItem.reorder_level)
                            .order_by(InventoryItem.name))
     pending_payments = db.scalar(select(func.count()).select_from(SubscriptionPaymentRequest).where(

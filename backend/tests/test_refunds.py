@@ -140,7 +140,7 @@ def test_admin_manual_refund_workflow(db_engine, monkeypatch):
         approved = next(row for row in buyer.get("/api/customer/purchase-history").json()["purchases"]
                         if row["reference"] == f"ORD-{order_id}")
         assert approved["payment_status"] == "paid" and approved["refund"]["status"] == "approved"
-        assert worker.post(f"/api/staff/kitchen/order/{order_id}", json={"status": "preparing"}).status_code == 409
+        assert worker.post(f"/api/staff/kitchen/order/{order_id}", json={"status": "ready"}).status_code == 409
         assert not any(row["id"] == order_id and row["kind"] == "order" for row in worker.get("/api/staff/queue").json()["orders"])
         assert buyer.get("/api/customer/dashboard").json()["subscription"] is None
         assert buyer.post("/api/customer/subscriptions", json={"plan": "starter", "starts_on": str(today)}).status_code == 409
