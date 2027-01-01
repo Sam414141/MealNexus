@@ -143,6 +143,8 @@ def test_connected_system_workflow(db_engine, monkeypatch):
         item=manager.post("/api/admin/menu/items",json={"name":"Fixture Thali","description":"Synthetic dish","category":"Thali",
                            "price_rupees":100,"subscription_lunch":True}).json()
         assert manager.post("/api/admin/menu/publish",json={"service_date":str(service_day),"item_ids":[item["id"]]}).status_code == 200
+        assert manager.post("/api/admin/menu/publish", json={"service_date": str(service_day),
+                            "menu_type": "subscription", "item_ids": [item["id"]]}).status_code == 200
         assert buyer.get("/api/customer/menu").json()["published"]
         regular = buyer.post("/api/customer/orders", json={"request_id":str(uuid4()),"service_date":str(service_day),
                              "lines":[{"food_item_id":item["id"],"quantity":1}],"expected_total_rupees":100,

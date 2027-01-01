@@ -296,3 +296,96 @@ def test_cancelled_online_order_reconciles_late_capture(db_engine, monkeypatch):
         assert result["payment_status"] == "review" and "checkout" not in result
         assert worker.get("/api/staff/queue").json()["orders"] == []
         assert buyer.get("/api/customer/refunds").json()["payments"][0]["reference_id"] == order_id
+
+
+def test_independent_menus_and_subscription_visibility(db_engine, monkeypatch):
+    _, customer_id, _ = admin_fixture(db_engine)
+    today = local_today()
+    lunch = service_window(today)[0]
+    monkeypatch.setattr(food, "now_ist", lambda: lunch)
+    monkeypatch.setattr(staff, "now_ist", lambda: lunch)
+
+    with role_client("admin") as admin, role_client("customer") as buyer, role_client("staff") as worker:
+        image = BytesIO()
+        Image.new("RGB", (20, 20), "green").save(image, format="PNG")
+        photo = base64.b64encode(image.getvalue()).decode()
+        subscription_dish = admin.post("/api/admin/menu/items", json={
+            "name": "Included Thali", "description": "", "category": "Thali", "price_rupees": 90,
+            "photo_base64": photo,
+        }).json()
+        regular_dish = admin.post("/api/admin/menu/items", json={
+            "name": "Regular Rice", "description": "", "category": "Dal & Rice", "price_rupees": 70,
+        }).json()
+        photo_path = f"/api/menu/photos/{subscription_dish['photo_id']}"
+        publisher = "/api/admin/menu/publish"
+        base = {"service_date": str(today)}
+        included = dict(base, menu_type="subscription", item_ids=[subscription_dish["id"]])
+        regular = dict(base, menu_type="regular", item_ids=[regular_dish["id"]])
+        assert buyer.post(publisher, json=included).status_code == 403
+        assert worker.post(publisher, json=regular).status_code == 403
+        assert admin.post(publisher, json=included).status_code == 200
+        assert not buyer.get("/api/customer/menu").json()["published"]
+        assert admin.post(publisher, json=regular).status_code == 200
+        assert admin.get("/api/admin/menu?menu_type=subscription").json()["items"][0]["id"] == subscription_dish["id"]
+        assert admin.get("/api/admin/menu?menu_type=regular").json()["items"][0]["id"] == regular_dish["id"]
+
+        def assert_ineligible():
+            menu = buyer.get("/api/customer/menu").json()
+            assert [item["id"] for item in menu["items"]] == [regular_dish["id"]]
+            assert "subscription_meal" not in menu
+            assert buyer.get(photo_path).status_code == 404
+
+        assert_ineligible()
+        with Session(db_engine) as db:
+            tomorrow = today + timedelta(days=1)
+            plan = Subscription(customer_id=customer_id, plan_name="Fixture plan", price_rupees=1350,
+                                credits=15, starts_on=tomorrow, ends_on=tomorrow,
+                                confirmed_at=lunch - timedelta(days=1))
+            db.add(plan)
+            db.commit()
+            plan_id = plan.id
+        assert_ineligible()
+        with Session(db_engine) as db:
+            plan = db.get(Subscription, plan_id)
+            plan.starts_on = plan.ends_on = today
+            booking = make_booking(plan.id, today)
+            db.add(booking)
+            db.flush()
+            db.add(CreditEntry(booking_id=booking.id, delta=-1, created_at=lunch))
+            db.commit()
+
+        menu = buyer.get("/api/customer/menu").json()
+        assert menu["subscription_meal"]["scheduled"]
+        assert [item["name"] for item in menu["subscription_meal"]["items"]] == ["Included Thali"]
+        assert [item["name"] for item in menu["items"]] == ["Regular Rice"]
+        assert buyer.get(photo_path).status_code == 200
+        assert worker.get(photo_path).status_code == 404
+        assert worker.get("/api/staff/queue").json()["menu_available"]
+
+        body = dict(base, request_id=str(uuid4()), fulfillment="dine_in", payment_method="counter")
+        order_url = "/api/customer/orders"
+        assert buyer.post(order_url, json=dict(body, expected_total_rupees=90,
+                          lines=[{"food_item_id": subscription_dish["id"], "quantity": 1}])).status_code == 409
+        order = buyer.post(order_url, json=dict(body, expected_total_rupees=70,
+                           lines=[{"food_item_id": regular_dish["id"], "quantity": 1}]))
+        assert order.status_code == 201
+        assert admin.post(f"/api/admin/food-orders/{order.json()['id']}/confirm").status_code == 200
+        queue = worker.get("/api/staff/queue").json()["orders"]
+        assert {row["kind"] for row in queue} == {"booking", "order"}
+
+        assert admin.post(publisher, json=dict(regular, unavailable_ids=[regular_dish["id"]])).status_code == 200
+        assert buyer.get("/api/customer/menu").json()["subscription_meal"]["items"][0]["available"]
+        assert admin.post(publisher, json=dict(included, unavailable_ids=[subscription_dish["id"]])).status_code == 200
+        assert not worker.get("/api/staff/queue").json()["menu_available"]
+        assert len(worker.get("/api/staff/queue").json()["orders"]) == 2
+
+        with Session(db_engine) as db:
+            db.get(Subscription, plan_id).refund_approved_at = lunch
+            db.commit()
+        assert_ineligible()
+        with Session(db_engine) as db:
+            plan = db.get(Subscription, plan_id)
+            plan.refund_approved_at = None
+            plan.starts_on = plan.ends_on = today - timedelta(days=1)
+            db.commit()
+        assert_ineligible()

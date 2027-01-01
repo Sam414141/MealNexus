@@ -61,7 +61,7 @@ def postgres_engine(monkeypatch):
         command.downgrade(config, "0008_admin_controls")
         command.upgrade(config, "head")
         with isolated.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0016_order_refund_reviews"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0017_separate_menu_types"
             assert connection.scalar(text("SELECT is_active FROM customers WHERE email='legacy@example.test'"))
         command.downgrade(config, "0009_customer_completion")
         command.upgrade(config, "head")
@@ -191,3 +191,41 @@ def test_profile_recovery_postgresql(postgres_engine, monkeypatch):
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(reset, ("fixture-concurrent-one","fixture-concurrent-two")))
     assert sorted(results) == [200, 400]
+
+
+def test_menu_split_preserves_legacy_publication(postgres_engine):
+    config = Config("alembic.ini")
+    command.downgrade(config, "0016_order_refund_reviews")
+    with postgres_engine.begin() as db:
+        db.execute(text("""
+            INSERT INTO food_items (name, description, category, price_rupees, subscription_lunch)
+            VALUES ('Fixture Thali', '', 'Thali', 90, TRUE), ('Fixture Rice', '', 'Dal & Rice', 70, FALSE)
+        """))
+        db.execute(text("""
+            INSERT INTO daily_menus (service_date, published_at, published_by)
+            SELECT CURRENT_DATE, CURRENT_TIMESTAMP, id FROM customers WHERE email = 'legacy@example.test'
+        """))
+        db.execute(text("""
+            INSERT INTO daily_menu_items
+                (menu_id, food_item_id, name, description, category, price_rupees, subscription_lunch, available)
+            SELECT day.id, item.id, item.name, item.description, item.category,
+                item.price_rupees, item.subscription_lunch, TRUE
+            FROM daily_menus AS day CROSS JOIN food_items AS item
+        """))
+    command.upgrade(config, "head")
+    with postgres_engine.connect() as db:
+        assert db.execute(text("""
+            SELECT menu_type, item.name, item.price_rupees
+            FROM daily_menus AS day JOIN daily_menu_items AS item ON day.id = item.menu_id
+            ORDER BY menu_type, item.name
+        """)).all() == [
+            ("regular", "Fixture Rice", 70), ("regular", "Fixture Thali", 90),
+            ("subscription", "Fixture Thali", 90),
+        ]
+    command.downgrade(config, "0016_order_refund_reviews")
+    with postgres_engine.connect() as db:
+        assert db.scalar(text("SELECT COUNT(*) FROM daily_menus")) == 1
+        assert db.execute(text("""
+            SELECT name, price_rupees, subscription_lunch FROM daily_menu_items ORDER BY name
+        """)).all() == [("Fixture Rice", 70, False), ("Fixture Thali", 90, True)]
+    command.upgrade(config, "head")

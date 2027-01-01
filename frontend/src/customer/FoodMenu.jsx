@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, Outlet, useNavigate, useOutletContext } from 'react-router-dom'
-import { Info, Search, ShoppingBag } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Info, Search } from 'lucide-react'
 import { api } from '../api/client'
 import usePortalData from '../api/usePortalData'
 import { formatDate, rupees } from './subscriptionUtils'
@@ -15,34 +15,27 @@ import './food.css'
 
 const emptyDraft = { cart: {}, method: 'counter', fulfillment: 'dine_in', instructions: '' }
 
-export function FoodMenuLayout() {
-  const [draft, setDraft] = useState(emptyDraft)
-  const [busy, setBusy] = useState(false)
-  const lastOrderRequest = useRef(null)
-  return <Outlet context={{ draft, setDraft, busy, setBusy, lastOrderRequest }} />
-}
-
-export function FoodCard({ item, children, daily = false }) {
+export function FoodCard({ item, children, subscription = false }) {
+  const photoStyle = item.category === 'Breads & Sides' ? 'food-side-photo' : subscription ? 'food-visual-thali' : ''
   return <article className="food-card">
-    <FoodPhoto source={foodPhotoUrl(item.photo_id)} className={item.subscription_lunch ? 'food-visual-thali' : ''} />
+    <FoodPhoto source={foodPhotoUrl(item.photo_id)} className={photoStyle} />
     <div className="food-card-body">
-      <div className="food-card-meta"><small>{daily && item.subscription_lunch ? 'Subscription lunch' : item.category}</small>
+      <div className="food-card-meta"><small>{item.category}</small>
         <span className={'payment-status ' + (item.available ? 'active' : 'closed')}>{item.available ? 'Available' : 'Unavailable'}</span></div>
-      <h2>{item.name}</h2><p>{item.description}</p>
+      <h3>{item.name}</h3><p>{item.description}</p>
     </div>
-    <div className="food-card-bottom">
-      <b>{daily && item.subscription_lunch ? '1 credit · ' + rupees(item.price_rupees) + ' regular' : rupees(item.price_rupees)}</b>
-      {children}
-    </div>
+    {!subscription && <div className="food-card-bottom"><b>{rupees(item.price_rupees)}</b>{children}</div>}
   </article>
 }
 
-export default function FoodMenu({ ordering = false }) {
+export default function FoodMenu() {
   const navigate = useNavigate()
   const { data, error, setError, handleError, refresh } = usePortalData('/customer/menu')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('All items')
-  const { draft, setDraft, busy, setBusy, lastOrderRequest } = useOutletContext()
+  const [draft, setDraft] = useState(emptyDraft)
+  const [busy, setBusy] = useState(false)
+  const lastOrderRequest = useRef(null)
   const scope = data ? data.customer.id + ':' + data.today : null
   const { cart, method, fulfillment, instructions } = draft.scope === scope ? draft : emptyDraft
   const [cartInView, setCartInView] = useState(false)
@@ -51,14 +44,10 @@ export default function FoodMenu({ ordering = false }) {
   const cartSection = useRef(null)
   const checkoutForm = useRef(null)
   const checkoutButton = useRef(null)
-  const title = ordering ? 'Regular Food Order & Cart' : "Today's Daily Menu"
   const items = data?.items || []
   const categories = ['All items', ...new Set(items.map(item => item.category))]
   const visible = items.filter(item => (category === 'All items' || item.category === category) &&
     (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
-  const sides = ordering ? [] : visible.filter(item => item.category === 'Breads & Sides')
-  const sidesHavePhotos = sides.some(item => item.photo_id)
-  const cardItems = ordering ? visible : visible.filter(item => item.category !== 'Breads & Sides')
   const byId = new Map(items.map(item => [item.id, item]))
   const cartItems = Object.entries(cart).map(([id, quantity]) => ({ item: byId.get(Number(id)), quantity, id: Number(id) }))
   const validCart = data?.ordering_open && cartItems.length > 0 && cartItems.every(({ item }) => item?.available)
@@ -70,7 +59,7 @@ export default function FoodMenu({ ordering = false }) {
   useEffect(() => {
     const cart = cartSection.current
     const submit = checkoutButton.current
-    if (!ordering || !cart || !submit || typeof IntersectionObserver === 'undefined') return
+    if (!cart || !submit || typeof IntersectionObserver === 'undefined') return
     // Count the submit button as visible only above the fixed mobile cart bar.
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
@@ -81,7 +70,7 @@ export default function FoodMenu({ ordering = false }) {
     observer.observe(cart)
     observer.observe(submit)
     return () => observer.disconnect()
-  }, [ordering, data?.published])
+  }, [data?.published])
 
   function updateDraft(update) {
     lastOrderRequest.current = null
@@ -150,7 +139,7 @@ export default function FoodMenu({ ordering = false }) {
     }
   }
 
-  if (!data) return <main className="portal-loading"><h1>{title}</h1><p role="status">{error || 'Loading menu…'}</p>
+  if (!data) return <main className="portal-loading"><h1>Menu</h1><p role="status">{error || 'Loading menu…'}</p>
     {error && <button onClick={refresh}>Try again</button>}</main>
 
   function handleMobileCartAction() {
@@ -165,66 +154,72 @@ export default function FoodMenu({ ordering = false }) {
   }
 
   return <div className="portal subscription-portal"><CustomerSidebar customer={data.customer} />
-    <main className={'portal-main food-portal' + (ordering && cartCount > 0 ? ' has-cart-bar' : '')}>
-      <header className="portal-heading"><div><h1>{title}</h1>
-        <p>{ordering ? 'Order extra dishes or standalone meals, separately payable from subscription credits.' :
-          formatDate(data.today) + ' · Lunch menu'} · Service {data.service_time} – {data.service_end} IST</p></div>
-        {!ordering && <div className="food-heading-actions"><span>{data.published ? 'Menu published' : 'Menu not published'}</span>
-          <Link className="action-primary" to="/customer/orders"><ShoppingBag size={16} />Order extra items</Link></div>}</header>
-      {data.subscription_lunch && <div className="food-notice"><Info size={18} />
-        <p>Your scheduled subscription lunch is covered by one meal credit. Regular orders are paid separately.</p></div>}
-      {ordering && !data.ordering_open && <div className="food-notice" role="status"><Info size={18} />
-        <p>Regular food ordering closed at {data.service_end} IST. Check your history for existing orders.</p></div>}
-      {!data.published ? <section><h2>Today's menu is not published</h2><p>Check again after the mess publishes today's menu.</p>
-        <button onClick={refresh}>Refresh</button></section> : <>
-        <div className="food-filters"><label className="food-search"><Search size={18} /><input aria-label="Search dishes" placeholder="Search dishes..." value={query} onChange={e => setQuery(e.target.value)} /></label>
-          <div className="food-categories">{categories.map(value => <button type="button" key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}</button>)}</div></div>
-        <div className={ordering ? 'food-order-layout' : ''}>
-          <div className={'food-grid ' + (ordering ? 'order-grid' : '')}>
-            {cardItems.map(item => <FoodCard item={item} key={item.id} daily={!ordering}>
-              {ordering && <button className="action-primary" type="button" disabled={!data.ordering_open || !item.available || busy || (cart[item.id] || 0) >= 20}
-                onClick={() => changeQuantity(item.id, 1)}>Add to cart</button>}
-            </FoodCard>)}
-            {!visible.length && <p>No matching dishes.</p>}
-          </div>
-          {ordering && <section className="food-cart" ref={cartSection}><h2 tabIndex={-1} ref={cartHeading}>Your cart</h2><p>Regular order</p>
-            {cartItems.length ? <ul>{cartItems.map(({ id, item, quantity }) => <li key={id}>
-              <div className="cart-item-info">
-                <b>{item?.name || 'Unavailable dish'}</b>
-                <small>{item ? rupees(item.price_rupees) + ' × ' + quantity + ' = ' + rupees(item.price_rupees * quantity) : 'Unavailable'}</small>
-              </div>
-              <CartQuantityControl
-                name={item?.name || 'dish'}
-                quantity={quantity}
-                disabled={busy}
-                canAdd={Boolean(data.ordering_open && item?.available)}
-                onDecrease={() => changeQuantity(id, -1)}
-                onIncrease={() => changeQuantity(id, 1)}
-              />
-            </li>)}</ul> : <p>Your cart is empty.</p>}
-            <form ref={checkoutForm} tabIndex={-1} onSubmit={place}>
-              <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeCheckoutField('instructions', e.target.value)} placeholder="Optional" /></label>
-              <label>Fulfillment method<select value={fulfillment} disabled={busy} onChange={e => changeCheckoutField('fulfillment', e.target.value)}>
-                <option value="dine_in">Dine-in at mess hall</option><option value="takeaway">Takeaway at counter</option></select></label>
-              <label>Payment method<select value={method} disabled={busy} onChange={e => changeCheckoutField('method', e.target.value)}>
-                <option value="counter">Pay at mess counter</option><option value="razorpay" disabled={!data.razorpay_available}>Razorpay Test Mode</option></select></label>
-              <div className="food-total"><b>Total payable</b><strong>{rupees(total)}</strong></div>
-              <button ref={checkoutButton} className="action-primary" disabled={checkoutDisabled}>{busy ? 'Processing…' : 'Place regular order'}</button>
-              {error && <p className="checkout-error">{error} <button type="button" disabled={busy} onClick={refresh}>Refresh menu</button></p>}
-            </form>
-          </section>}
+    <main className={'portal-main food-portal' + (cartCount > 0 ? ' has-cart-bar' : '')}>
+      <header className="portal-heading"><div><h1>Menu</h1>
+        <p>{formatDate(data.today)} · Service {data.service_time} – {data.service_end} IST</p>
+      </div></header>
+      {data.subscription_meal && <section className="food-menu-group" aria-labelledby="subscription-meal-heading">
+        <div className="food-menu-group-heading"><h2 id="subscription-meal-heading">Today's Subscription Meal</h2>
+          <p>{data.subscription_meal.scheduled ? 'Your scheduled lunch is covered by one meal credit.' :
+            'You have no subscription lunch scheduled today.'}</p>
         </div>
-        {ordering && cartCount > 0 && <MobileCartBar
-          itemCount={cartCount}
-          totalRupees={total}
-          actionLabel={checkoutInView && busy ? 'Processing…' : cartActionLabel}
-          disabled={checkoutInView && checkoutDisabled}
-          onAction={handleMobileCartAction}
-        />}
-        {sides.length > 0 && <section><h2>Included &amp; Add-on Items</h2>
-          <div className="food-side-grid">{sides.map(item => <div key={item.id}>{sidesHavePhotos && <FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-side-photo" iconSize={20} />}<b>{item.name}</b>
-            <span>{rupees(item.price_rupees)}</span>{!item.available && <small>Unavailable today</small>}</div>)}</div></section>}
-      </>}
+        <div className="food-grid">{data.subscription_meal.items.map(item => <FoodCard key={item.id} item={item} subscription />)}</div>
+      </section>}
+      <section className="food-menu-group" aria-labelledby="regular-menu-heading">
+        <div className="food-menu-group-heading"><h2 id="regular-menu-heading">Regular Menu</h2>
+          <p>Pay separately for dishes ordered here.</p>
+        </div>
+        {!data.ordering_open && data.published && <div className="food-notice" role="status"><Info size={18} />
+          <p>Regular food ordering closed at {data.service_end} IST. Check your history for existing orders.</p>
+        </div>}
+        {!data.published ? <div><p>Today's regular menu is not published yet.</p>
+          <button onClick={refresh}>Refresh menu</button></div> : <>
+          <div className="food-filters"><label className="food-search"><Search size={18} /><input aria-label="Search dishes" placeholder="Search dishes..." value={query} onChange={e => setQuery(e.target.value)} /></label>
+            <div className="food-categories">{categories.map(value => <button type="button" key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}</button>)}</div></div>
+          <div className="food-order-layout">
+            <div className="food-grid order-grid">
+              {visible.map(item => <FoodCard item={item} key={item.id}>
+                <button className="action-primary" type="button" disabled={!data.ordering_open || !item.available || busy || (cart[item.id] || 0) >= 20}
+                  onClick={() => changeQuantity(item.id, 1)}>Add to cart</button>
+              </FoodCard>)}
+              {!visible.length && <p>No matching dishes.</p>}
+            </div>
+            <section className="food-cart" ref={cartSection}><h2 tabIndex={-1} ref={cartHeading}>Your cart</h2><p>Regular order</p>
+              {cartItems.length ? <ul>{cartItems.map(({ id, item, quantity }) => <li key={id}>
+                <div className="cart-item-info">
+                  <b>{item?.name || 'Unavailable dish'}</b>
+                  <small>{item ? rupees(item.price_rupees) + ' × ' + quantity + ' = ' + rupees(item.price_rupees * quantity) : 'Unavailable'}</small>
+                </div>
+                <CartQuantityControl
+                  name={item?.name || 'dish'}
+                  quantity={quantity}
+                  disabled={busy}
+                  canAdd={Boolean(data.ordering_open && item?.available)}
+                  onDecrease={() => changeQuantity(id, -1)}
+                  onIncrease={() => changeQuantity(id, 1)}
+                />
+              </li>)}</ul> : <p>Your cart is empty.</p>}
+              <form ref={checkoutForm} tabIndex={-1} onSubmit={place}>
+                <label>Special instructions<textarea maxLength={300} value={instructions} disabled={busy} onChange={e => changeCheckoutField('instructions', e.target.value)} placeholder="Optional" /></label>
+                <label>Fulfillment method<select value={fulfillment} disabled={busy} onChange={e => changeCheckoutField('fulfillment', e.target.value)}>
+                  <option value="dine_in">Dine-in at mess hall</option><option value="takeaway">Takeaway at counter</option></select></label>
+                <label>Payment method<select value={method} disabled={busy} onChange={e => changeCheckoutField('method', e.target.value)}>
+                  <option value="counter">Pay at mess counter</option><option value="razorpay" disabled={!data.razorpay_available}>Razorpay Test Mode</option></select></label>
+                <div className="food-total"><b>Total payable</b><strong>{rupees(total)}</strong></div>
+                <button ref={checkoutButton} className="action-primary" disabled={checkoutDisabled}>{busy ? 'Processing…' : 'Place regular order'}</button>
+                {error && <p className="checkout-error">{error} <button type="button" disabled={busy} onClick={refresh}>Refresh menu</button></p>}
+              </form>
+            </section>
+          </div>
+          {cartCount > 0 && <MobileCartBar
+            itemCount={cartCount}
+            totalRupees={total}
+            actionLabel={checkoutInView && busy ? 'Processing…' : cartActionLabel}
+            disabled={checkoutInView && checkoutDisabled}
+            onAction={handleMobileCartAction}
+          />}
+        </>}
+      </section>
     </main>
   </div>
 }

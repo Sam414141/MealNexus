@@ -22,6 +22,7 @@ from .timings import service_window, timing_for, timing_versions
 
 router = APIRouter(prefix="/api")
 Category = Literal["Thali", "Curry", "Dal & Rice", "Breads & Sides", "Beverage"]
+MenuType = Literal["regular", "subscription"]
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
 MAX_PHOTO_PIXELS = 16_000_000
 
@@ -45,8 +46,13 @@ class FoodItem(Base):
 
 class DailyMenu(Base):
     __tablename__ = "daily_menus"
+    __table_args__ = (
+        UniqueConstraint("service_date", "menu_type", name="uq_daily_menu_date_type"),
+        CheckConstraint("menu_type IN ('regular', 'subscription')", name="ck_daily_menu_type"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
-    service_date: Mapped[date] = mapped_column(unique=True)
+    service_date: Mapped[date]
+    menu_type: Mapped[str] = mapped_column(String(16), server_default="regular")
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     published_by: Mapped[int] = mapped_column(ForeignKey("customers.id"))
 
@@ -122,6 +128,7 @@ class FoodInput(BaseModel):
 class PublishInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     service_date: date
+    menu_type: MenuType = "regular"
     item_ids: list[int] = Field(min_length=1, max_length=100)
     unavailable_ids: list[int] = Field(default_factory=list, max_length=100)
 
@@ -178,9 +185,25 @@ def menu_items(db, menu):
     return [dict(food_dict(row), id=row.food_item_id, available=row.available) for row in rows]
 
 
-def menu_for(db, service_date, lock=False):
-    query = select(DailyMenu).where(DailyMenu.service_date == service_date)
+def menu_for(db, service_date, menu_type: MenuType, *, lock=False):
+    query = select(DailyMenu).where(DailyMenu.service_date == service_date, DailyMenu.menu_type == menu_type)
     return db.scalar(query.with_for_update() if lock else query)
+
+
+def active_menu_subscription(db, customer_id, today):
+    return db.scalar(select(Subscription.id).where(
+        Subscription.customer_id == customer_id,
+        Subscription.confirmed_at.is_not(None),
+        Subscription.starts_on <= today,
+        Subscription.ends_on >= today,
+        Subscription.refund_approved_at.is_(None),
+        Subscription.refunded_at.is_(None),
+    ).limit(1))
+
+
+def customer_menu_items(db, menu):
+    return [{key: value for key, value in item.items() if key != "subscription_lunch"}
+            for item in menu_items(db, menu)]
 
 
 def ordering_open(db, service_date):
@@ -189,14 +212,15 @@ def ordering_open(db, service_date):
 
 
 @router.get("/admin/menu")
-def admin_menu(service_date: date | None = None, account: Customer = Depends(admin_account),
+def admin_menu(service_date: date | None = None, menu_type: MenuType = "regular",
+               account: Customer = Depends(admin_account),
                db: Session = Depends(database_session)):
     today = local_today()
     day = service_date or today
-    menu = menu_for(db, day)
+    menu = menu_for(db, day, menu_type)
     catalog = db.scalars(select(FoodItem).order_by(FoodItem.id))
     return {"admin": {"full_name": account.full_name}, "today": today, "service_date": day,
-            "catalog": [dict(food_dict(item), id=item.id) for item in catalog],
+            "menu_type": menu_type, "catalog": [dict(food_dict(item), id=item.id) for item in catalog],
             "published": menu is not None, "items": menu_items(db, menu)}
 
 
@@ -233,8 +257,13 @@ def edit_item(item_id: int, data: FoodInput, account: Customer = Depends(admin_a
 def menu_photo(photo_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
                account: Customer = Depends(current_account), db: Session = Depends(database_session)):
     if not account.is_admin:
+        today = local_today()
+        visible_types = ["regular"]
+        if not account.is_staff and active_menu_subscription(db, account.id, today) is not None:
+            visible_types.append("subscription")
         published = db.scalar(select(DailyMenuItem.id).join(DailyMenu).where(
-            DailyMenu.service_date == local_today(), DailyMenuItem.photo_id == photo_id).limit(1))
+            DailyMenu.service_date == today, DailyMenu.menu_type.in_(visible_types),
+            DailyMenuItem.photo_id == photo_id).limit(1))
         if account.is_staff or published is None:
             raise HTTPException(404, "Food photo not found.")
     photo = db.get(FoodPhoto, photo_id)
@@ -253,14 +282,14 @@ def publish_menu(data: PublishInput, account: Customer = Depends(admin_account),
     unavailable = set(data.unavailable_ids)
     if len(selected) != len(data.item_ids) or not unavailable <= selected:
         raise HTTPException(422, "Choose valid unique catalog items.")
-    menu = menu_for(db, data.service_date, lock=True)
+    menu = menu_for(db, data.service_date, data.menu_type, lock=True)
     catalog = list(db.scalars(select(FoodItem).where(FoodItem.id.in_(selected))
                               .order_by(FoodItem.id).with_for_update()))
     if len(catalog) != len(selected):
         raise HTTPException(404, "A selected food item no longer exists.")
     if not menu:
-        menu = DailyMenu(service_date=data.service_date, published_at=datetime.now(timezone.utc),
-                         published_by=account.id)
+        menu = DailyMenu(service_date=data.service_date, menu_type=data.menu_type,
+                         published_at=datetime.now(timezone.utc), published_by=account.id)
         db.add(menu)
         try:
             db.flush()
@@ -273,28 +302,34 @@ def publish_menu(data: PublishInput, account: Customer = Depends(admin_account),
         menu.published_at = datetime.now(timezone.utc)
         menu.published_by = account.id
     for item in catalog:
-        db.add(DailyMenuItem(menu_id=menu.id, food_item_id=item.id, **food_dict(item),
+        snapshot = dict(food_dict(item), subscription_lunch=data.menu_type == "subscription")
+        db.add(DailyMenuItem(menu_id=menu.id, food_item_id=item.id, **snapshot,
                              available=item.id not in unavailable))
     db.commit()
-    return {"published": True, "service_date": menu.service_date, "items": menu_items(db, menu)}
+    return {"published": True, "service_date": menu.service_date, "menu_type": menu.menu_type,
+            "items": menu_items(db, menu)}
 
 
 @router.get("/customer/menu")
 def customer_menu(account: Customer = Depends(customer_account), db: Session = Depends(database_session)):
     today = local_today()
     start, end = timing_for(today, timing_versions(db))
-    menu = menu_for(db, today)
-    booking = db.scalar(select(MealBooking).join(Subscription).where(
-        Subscription.customer_id == account.id, MealBooking.service_date == today,
-        Subscription.refund_approved_at.is_(None),
-        MealBooking.skip_requested_at.is_(None), MealBooking.closed_at.is_(None)))
-    has_lunch = booking is not None and not db.scalar(select(CreditEntry.id).where(
-        CreditEntry.booking_id == booking.id, CreditEntry.delta == 1))
-    return {"customer": {"id": account.id, "full_name": account.full_name}, "today": today,
-            "published": menu is not None, "items": menu_items(db, menu), "subscription_lunch": has_lunch,
-            "service_time": start, "service_end": end,
-            "ordering_open": ordering_open(db, today),
-            "razorpay_available": gateway.available()}
+    menu = menu_for(db, today, "regular")
+    result = {"customer": {"id": account.id, "full_name": account.full_name}, "today": today,
+              "published": menu is not None, "items": customer_menu_items(db, menu),
+              "service_time": start, "service_end": end,
+              "ordering_open": ordering_open(db, today),
+              "razorpay_available": gateway.available()}
+    subscription_id = active_menu_subscription(db, account.id, today)
+    subscription_menu = menu_for(db, today, "subscription") if subscription_id is not None else None
+    if subscription_menu is not None:
+        scheduled = db.scalar(select(MealBooking.id).where(
+            MealBooking.subscription_id == subscription_id, MealBooking.service_date == today,
+            MealBooking.skip_requested_at.is_(None), MealBooking.closed_at.is_(None),
+            ~select(CreditEntry.id).where(CreditEntry.booking_id == MealBooking.id, CreditEntry.delta == 1).exists(),
+        )) is not None
+        result["subscription_meal"] = {"items": customer_menu_items(db, subscription_menu), "scheduled": scheduled}
+    return result
 
 
 def order_lines(db, order):
@@ -352,9 +387,9 @@ def place_order(data: OrderInput, account: Customer = Depends(customer_account),
         raise HTTPException(422, "Order from today's published menu.")
     if not ordering_open(db, data.service_date):
         raise HTTPException(409, "Today's regular food ordering window has closed.")
-    menu = menu_for(db, data.service_date, lock=True)
+    menu = menu_for(db, data.service_date, "regular", lock=True)
     if not menu:
-        raise HTTPException(409, "Today's menu is not published.")
+        raise HTTPException(409, "Today's regular menu is not published.")
     items = {item["id"]: item for item in menu_items(db, menu) if item["available"]}
     if not quantities.keys() <= items.keys():
         raise HTTPException(409, "A cart item is unavailable. Refresh the menu.")
