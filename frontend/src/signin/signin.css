@@ -79,6 +79,15 @@
   .signin-hero { width: min(320px, 100%); justify-self: center; border-radius: 12px; }
   .signin-layout .signin-panel { gap: 16px; }
 }
+@media (max-width: 820px), (pointer: coarse) {
+  .signin-link, .signin-footer a, .signin-card > a {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 8px 6px; font-size: 13px; line-height: 20px;
+  }
+  .signin-field input { min-height: 44px; font-size: 16px; }
+  .signin-remember, .signin-submit { min-height: 44px; }
+  .signin-footer { line-height: 20px; }
+}
 @media (max-width: 600px) {
   .signin-with-hero { padding: 20px 16px; position: relative; isolation: isolate; }
   .signin-with-hero::before {
