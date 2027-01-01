@@ -51,6 +51,28 @@ Customers can edit their profile/address, view and mark in-app notifications, an
 
 On the existing local preview, the ignored frontend override points to API port 8002. Use that port for Uvicorn on this machine.
 
+## Windows demo and phone HTTPS
+
+After installing the backend and frontend dependencies and applying migrations, run from the repository root:
+
+```powershell
+.\backend\.venv\Scripts\python.exe .\scripts\mobile_https.py --local-only
+```
+
+This starts both servers. Open [the desktop preview](http://127.0.0.1:5173/signin). The frontend proxies /api to the loopback backend on port 8002. Set MEAL_SCHEDULER_ENABLED=0 in the launcher terminal if you are using a database where you do not want automatic credit deductions.
+
+For a phone demo, stop the existing preview, install [mkcert](https://github.com/FiloSottile/mkcert#installation) and connect both devices to the same trusted Wi-Fi.
+
+```powershell
+mkcert -install
+mkcert -CAROOT
+.\backend\.venv\Scripts\python.exe .\scripts\mobile_https.py
+```
+
+Install only rootCA.pem from the displayed mkcert directory as a CA on the test phone. Keep the private key on the PC. Open the printed mobile HTTPS address (default port 5174), then allow camera access in Staff → Verify Meal. The desktop URL stays available when Wi-Fi disconnects. When the IP changes, the launcher reissues the certificate using the same CA, updates the API's allowed origins and prints the new URL.
+
+Use Ctrl+C to stop the preview. Choose free ports with --local-port 5176 --port 5175 --api-port 8003 if a port is busy. Keep this development preview on a trusted private network.
+
 ## Checks
 
 Run npm run lint, npm test and npm run build in frontend. From root run .\backend\.venv\Scripts\python.exe -m ruff check backend scripts and python scripts/check_governance.py. In backend run the virtual environment's python -m pytest -q, pip check and alembic upgrade head --sql.
