@@ -65,6 +65,9 @@
 - Staff see today's confirmed meals and can check Prepared individually or confirm Mark all as ready. Meal preparation, attendance and handover notices stay in the app. Bulk readiness passed PostgreSQL and responsive browser checks.
 - Published add-on cards keep their grid columns and show the whole dish photo. The admin add-on preview uses the same photo fit.
 
+- Cart draft survives switching between Order Food and Daily Menu for the same account and meal date. It clears after checkout.
+- Admin dish selection and availability checkboxes have 44 px touch targets. Frontend lint, 48 tests, build and seven browser checks passed.
+
 ## Key rules
 
 - Plans: Starter ₹1,350/15 credits/20 days, Standard ₹2,400/30/40, Extended ₹3,375/45/60.

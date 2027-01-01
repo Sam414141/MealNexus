@@ -13,7 +13,7 @@ import SubscriptionCheckout from './customer/SubscriptionCheckout'
 import CounterPayments from './admin/CounterPayments'
 import MealCalendar from './customer/MealCalendar'
 import SchedulingReview from './admin/SchedulingReview'
-import FoodMenu from './customer/FoodMenu'
+import FoodMenu, { FoodMenuLayout } from './customer/FoodMenu'
 import MealHistory from './customer/MealHistory'
 import MealDetails from './customer/MealDetails'
 import { MenuAdmin, RegularOrdersAdmin } from './admin/FoodAdmin'
@@ -43,8 +43,10 @@ export default function App() {
     <Route path="/customer/plans" element={<MealPlans />} />
     <Route path="/customer/calendar" element={<MealCalendar />} />
     <Route path="/customer/calendar/:subscriptionId/:date" element={<MealDetails />} />
-    <Route path="/customer/menu" element={<FoodMenu key="menu" />} />
-    <Route path="/customer/orders" element={<FoodMenu key="orders" ordering />} />
+    <Route element={<FoodMenuLayout />}>
+      <Route path="/customer/menu" element={<FoodMenu key="menu" />} />
+      <Route path="/customer/orders" element={<FoodMenu key="orders" ordering />} />
+    </Route>
     <Route path="/customer/history" element={<MealHistory />} />
     <Route path="/customer/purchase-history" element={<PurchaseHistory />} />
     <Route path="/customer/refunds" element={<Navigate to="/customer/purchase-history" replace />} />

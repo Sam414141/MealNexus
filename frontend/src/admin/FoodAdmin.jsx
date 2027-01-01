@@ -167,9 +167,13 @@ export function MenuAdmin() {
         </form></section>}
       <div className="food-admin-layout"><section><h2>Food item catalog</h2>
         {!data.catalog.length ? <p>Add your first food item.</p> : <ResponsiveTable columns={['Dish', 'Category', 'Price', 'Include', 'Available', 'Action']}>{data.catalog.map(item => <tr key={item.id}><td><div className="food-catalog-dish"><FoodPhoto source={foodPhotoUrl(item.photo_id)} className="food-catalog-photo" iconSize={18} />{item.name}</div></td><td>{item.category}</td><td>{rupees(item.price_rupees)}</td>
-            <td><input aria-label={'Include ' + item.name} type="checkbox" checked={selected.includes(item.id)} disabled={busy} onChange={e => include(item.id, e.target.checked)} /></td>
-            <td><input aria-label={item.name + ' available'} type="checkbox" checked={selected.includes(item.id) && !unavailable.includes(item.id)}
-              disabled={busy || !selected.includes(item.id)} onChange={e => setUnavailable(previous => e.target.checked ? previous.filter(id => id !== item.id) : [...previous, item.id])} /></td>
+            <td><label className="food-catalog-checkbox">
+              <input aria-label={'Include ' + item.name} type="checkbox" checked={selected.includes(item.id)} disabled={busy} onChange={e => include(item.id, e.target.checked)} />
+            </label></td>
+            <td><label className="food-catalog-checkbox">
+              <input aria-label={item.name + ' available'} type="checkbox" checked={selected.includes(item.id) && !unavailable.includes(item.id)}
+                disabled={busy || !selected.includes(item.id)} onChange={e => setUnavailable(previous => e.target.checked ? previous.filter(id => id !== item.id) : [...previous, item.id])} />
+            </label></td>
             <td><button className="action-outline" disabled={busy || readingPhoto} onClick={() => edit(item)}>Edit</button></td></tr>)}</ResponsiveTable>}
       </section><section className="food-publish"><h2>Daily menu preview</h2>
         <span className={'payment-status ' + (data.published ? 'paid' : 'pending')}>{data.published ? 'Published' : 'Unpublished'}</span>
